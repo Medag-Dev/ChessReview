@@ -1,0 +1,3405 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromCache, setDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limit, startAfter, where } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { Chess } from 'https://esm.sh/chess.js@1.4.0';
+import { initI18n, t, getLang, getLocale, setLang, onLangChange } from './lang/i18n.js';
+import { PLANS, PLAN_FEATURES, PLAN_PRICES, resolveAccess, formatTimeLeft } from './plans.js';
+let billingPeriod = 'monthly';
+
+// Configuration publique de l'application cloud ChessReview.
+const firebaseConfig = {
+  apiKey: 'AIzaSyB23OBtkFEhuIoXSIbL7WrOEH6fCn8rZwo',
+  authDomain: 'chessreview-0.firebaseapp.com',
+  projectId: 'chessreview-0',
+  storageBucket: 'chessreview-0.firebasestorage.app',
+  messagingSenderId: '724975191818',
+  appId: '1:724975191818:web:14557ff9dd8a6c62d21cf3'
+};
+
+const app = initializeApp(firebaseConfig);
+const canonicalLink = document.createElement('link'); canonicalLink.rel = 'canonical'; canonicalLink.href = `${location.origin}${location.pathname}`; document.head.append(canonicalLink);
+const auth = getAuth(app);
+let db;
+try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+catch (error) { console.warn('Cache local persistant indisponible :', error); db = getFirestore(app); }
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+const TABLE_CHUNK = 100;
+// Jusqu'à 20 emplacements de profils (Chess.com et/ou Lichess). La limite réellement autorisée
+// dépend de l'offre : essai gratuit 2, Basic 10, Premium 20 (voir plans.js).
+const ACCOUNT_KEYS = Array.from({ length: 20 }, (_, i) => (i === 0 ? 'chesscom' : `chesscom${i + 1}`));
+const maxProfiles = () => state.access?.maxProfiles ?? PLANS.trial.maxProfiles;
+const REVIEW_VERSION = 3;
+const DEFAULT_AVATAR = 'images/chess-avatar-default.svg';
+const PIECE_CDN = 'https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/';
+const emptyTotals = () => ({ total: 0, wins: 0, losses: 0, draws: 0, analysed: 0 });
+
+const state = {
+  user: null, profile: {}, pendingWelcome: false, currentGame: null, currentChess: null,
+  verboseMoves: [], ply: 0, flipped: false, startFen: null, startColor: 'w', bookPly: 0,
+  authMode: 'login', theme: 'dark',
+  settings: { boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f', autoOrientation: true, showLegalMoves: true, analysisDepth: 16, marketingConsent: false, acquisitionSource: '' },
+  pool: null, enginePromise: null, engineLabel: '', engineBusy: false, analysisRun: 0,
+  analysis: [], series: [], accuracy: null, startEw: undefined,
+  activeChessAccountKey: 'chesscom', buckets: {}, syncStatus: {}, deleteArmed: null, addingProfile: false,
+  analysisCache: new Map(), pendingDeletes: new Map(),
+  // État interactif de l'échiquier & exploration libre
+  selectedSquare: null, legalTargets: [], branch: null, branchRun: 0,
+  engineReply: false, retryMode: null, pendingPromotion: null,
+  userMarks: new Set(), userArrows: [],
+  tableLimit: TABLE_CHUNK, livePollTimer: null, lastLiveCheck: 0,
+  opponentAvatars: new Map()
+};
+
+function bucket(key = state.activeChessAccountKey) {
+  return state.buckets[key] ||= {
+    games: [], gameIds: new Set(), totals: emptyTotals(), loaded: false, loading: null,
+    seq: 0, cloudSynced: false, preload: null
+  };
+}
+Object.defineProperties(state, {
+  games: { get() { return bucket().games; }, set(value) { bucket().games = value; bucket().gameIds = new Set(value.map(g => g.id)); } },
+  gameTotals: { get() { return bucket().totals; }, set(value) { bucket().totals = value; } }
+});
+
+function toast(message, type = 'success') {
+  const node = document.createElement('div');
+  node.className = `toast ${type === 'error' ? 'error' : ''}`;
+  node.textContent = message;
+  $('#toast-region')?.append(node);
+  setTimeout(() => node.remove(), 4400);
+}
+function setBusy(button, busy, label) {
+  if (!button) return;
+  if (busy) { button.dataset.oldText = button.innerHTML; button.disabled = true; button.textContent = label || 'Patiente…'; }
+  else { button.disabled = false; if (button.dataset.oldText) button.innerHTML = button.dataset.oldText; }
+}
+function escapeHTML(value = '') {
+  return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function formatNumber(n) {
+  return Number(n || 0).toLocaleString(getLocale());
+}
+function displayName(user) { return user?.displayName || user?.email?.split('@')[0] || 'Joueur'; }
+function userRef() { return doc(db, 'users', state.user.uid); }
+function gamesRef() { return collection(db, 'users', state.user.uid, 'games'); }
+function chessAccounts() { return state.profile.accounts || {}; }
+function activeChessAccount() { return chessAccounts()[state.activeChessAccountKey] || null; }
+function safeDate(value) {
+  if (!value) return 'Date inconnue';
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? 'Date inconnue' : d.toLocaleDateString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric' });
+}
+function resultForPlayer(game) { return game.playerResult || 'unknown'; }
+function resultLabel(result) { return result === 'win' ? 'Victoire' : result === 'loss' ? 'Défaite' : result === 'draw' ? 'Nulle' : 'Terminée'; }
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const chunkArray = (items, size) => { const out = []; for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size)); return out; };
+const lsGet = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+const lsSet = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
+let lastToastText = '', lastToastAt = 0;
+function toastOnce(message, type = 'error') {
+  const now = Date.now();
+  if (message === lastToastText && now - lastToastAt < 8000) return;
+  lastToastText = message; lastToastAt = now; toast(message, type);
+}
+
+// ---------------- Formatage officiel des cadences ----------------
+function timeCategory(raw = '') {
+  const str = String(raw || '').trim();
+  if (!str || str === '—') return 'other';
+  if (str.includes('/')) return 'daily';
+  const [baseStr, incStr] = str.split('+');
+  const base = Number(baseStr) || 0;
+  const inc = Number(incStr) || 0;
+  const estimated = base + 40 * inc;
+  if (estimated < 180) return 'bullet';
+  if (estimated < 600) return 'blitz';
+  return 'rapid';
+}
+function timeCategoryLabel(cat) {
+  return { bullet: 'Bullet', blitz: 'Blitz', rapid: 'Rapide', daily: 'Différé' }[cat] || '';
+}
+function formatTimeControl(raw = '') {
+  const str = String(raw || '').trim();
+  if (!str || str === '—') return 'Cadence libre';
+  if (str.includes('/')) {
+    const parts = str.split('/');
+    const sec = Number(parts[1] || parts[0]) || 86400;
+    const days = Math.max(1, Math.round(sec / 86400));
+    return days === 1 ? '1 jour / coup' : `${days} jours / coup`;
+  }
+  const [baseStr, incStr] = str.split('+');
+  const base = Number(baseStr);
+  const inc = Number(incStr || 0);
+  if (!Number.isFinite(base) || base <= 0) return str;
+  let main;
+  if (base < 60) {
+    main = `${base} s`;
+  } else {
+    const mins = Math.floor(base / 60);
+    const rem = base % 60;
+    main = rem ? `${mins} min ${rem} s` : `${mins} min`;
+  }
+  return inc > 0 ? `${main} + ${inc} s` : main;
+}
+
+// ---------------- Stockage local haute capacité (1000 / 10 000+ parties instantanées) ----------------
+const GAMES_DB_NAME = 'chessreview-games-v1';
+let gamesDbPromise = null;
+function openGamesDb() {
+  if (gamesDbPromise) return gamesDbPromise;
+  gamesDbPromise = new Promise(resolve => {
+    if (!('indexedDB' in window)) return resolve(null);
+    const req = indexedDB.open(GAMES_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const idb = req.result;
+      if (!idb.objectStoreNames.contains('games')) {
+        const store = idb.createObjectStore('games', { keyPath: 'storeKey' });
+        store.createIndex('byAccount', 'accountKey', { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+  return gamesDbPromise;
+}
+function accountStoreKey(username) {
+  return `${state.user?.uid || 'anon'}:${String(username || '').toLowerCase()}`;
+}
+async function readLocalGames(username) {
+  const idb = await openGamesDb();
+  if (!idb || !username) return [];
+  const aKey = accountStoreKey(username);
+  return new Promise(resolve => {
+    try {
+      const tx = idb.transaction('games', 'readonly');
+      const req = tx.objectStore('games').index('byAccount').getAll(aKey);
+      req.onsuccess = () => resolve((req.result || []).map(({ storeKey, accountKey, ...rest }) => rest));
+      req.onerror = () => resolve([]);
+    } catch { resolve([]); }
+  });
+}
+async function writeLocalGames(username, games) {
+  if (!games?.length || !username) return;
+  const idb = await openGamesDb();
+  if (!idb) return;
+  const aKey = accountStoreKey(username);
+  for (const part of chunkArray(games, 500)) {
+    await new Promise(resolve => {
+      try {
+        const tx = idb.transaction('games', 'readwrite');
+        const store = tx.objectStore('games');
+        for (const g of part) {
+          if (!g?.id) continue;
+          store.put({ ...g, accountKey: aKey, storeKey: `${aKey}:${g.id}` });
+        }
+        tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+      } catch { resolve(); }
+    });
+  }
+}
+async function deleteLocalGames(username) {
+  const idb = await openGamesDb();
+  if (!idb || !username) return;
+  const aKey = accountStoreKey(username);
+  return new Promise(resolve => {
+    try {
+      const tx = idb.transaction('games', 'readwrite');
+      const store = tx.objectStore('games');
+      const req = store.index('byAccount').getAllKeys(aKey);
+      req.onsuccess = () => {
+        for (const k of (req.result || [])) store.delete(k);
+      };
+      tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+    } catch { resolve(); }
+  });
+}
+
+// ---------------- Authentification ----------------
+function showAuthMode(mode) {
+  state.authMode = mode;
+  const signup = mode === 'signup';
+  $('#auth-title').textContent = signup ? 'Crée ton compte.' : 'Connecte-toi.';
+  $('#auth-subtitle').textContent = signup ? 'Ton studio d’analyse commence ici.' : 'Retrouve toutes tes parties et continue ton entraînement.';
+  $('#auth-submit').innerHTML = signup ? 'Créer mon compte <i class="fa-solid fa-arrow-right"></i>' : 'Se connecter <i class="fa-solid fa-arrow-right"></i>';
+  $('#switch-copy').textContent = signup ? 'Tu as déjà un compte ?' : 'Tu n’as pas encore de compte ?';
+  $('#auth-switch').textContent = signup ? 'Se connecter' : 'Créer un compte';
+  $('#name-field-wrap').classList.toggle('hidden', !signup);
+  $('#forgot-password').classList.toggle('hidden', signup);
+  $('#auth-password').autocomplete = signup ? 'new-password' : 'current-password';
+}
+$('#auth-switch').addEventListener('click', () => showAuthMode(state.authMode === 'login' ? 'signup' : 'login'));
+$('#auth-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = $('#auth-submit');
+  setBusy(button, true, 'Connexion…');
+  const email = $('#auth-email').value.trim();
+  const password = $('#auth-password').value;
+  try {
+    if (state.authMode === 'signup') {
+      const credential = await createUserWithEmailAndPassword(auth, email, password);
+      const name = $('#auth-name').value.trim();
+      if (name) await updateProfile(credential.user, { displayName: name });
+      await setDoc(doc(db, 'users', credential.user.uid), {
+        displayName: name || email.split('@')[0], email, createdAt: serverTimestamp(),
+        accounts: { chesscom: null },
+        activeChessAccountKey: 'chesscom', settings: state.settings
+      }, { merge: true });
+      toast('Ton compte ChessReview est prêt.');
+    } else {
+      await signInWithEmailAndPassword(auth, email, password);
+      toast('Connexion réussie.');
+    }
+  } catch (error) { toast(authError(error), 'error'); }
+  finally { setBusy(button, false); }
+});
+$('#google-login').addEventListener('click', async () => {
+  try { await signInWithPopup(auth, googleProvider); toast('Connexion Google réussie.'); }
+  catch (error) { toast(authError(error), 'error'); }
+});
+$('#forgot-password').addEventListener('click', async () => {
+  const email = $('#auth-email').value.trim();
+  if (!email) return toast('Entre ton adresse e-mail avant de demander la réinitialisation.', 'error');
+  try { await sendPasswordResetEmail(auth, email); toast('E-mail de réinitialisation envoyé.'); }
+  catch (error) { toast(authError(error), 'error'); }
+});
+function authError(error) {
+  const map = {
+    'auth/email-already-in-use': 'Cette adresse e-mail possède déjà un compte.',
+    'auth/invalid-email': 'Adresse e-mail invalide.',
+    'auth/weak-password': 'Choisis un mot de passe d’au moins 8 caractères.',
+    'auth/invalid-credential': 'Adresse e-mail ou mot de passe incorrect.',
+    'auth/popup-closed-by-user': 'La fenêtre Google a été fermée.',
+    'auth/unauthorized-domain': 'Ce domaine n’est pas autorisé pour la connexion.'
+  };
+  return map[error.code] || error.message || 'Une erreur est survenue.';
+}
+
+// ---------------- Session / profil ----------------
+const profileQueue = { patch: {}, timer: null, last: Promise.resolve() };
+const isPlain = value => value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+function mergePatch(target, patch) {
+  for (const [key, value] of Object.entries(patch)) {
+    if (isPlain(value)) { if (!isPlain(target[key])) target[key] = {}; mergePatch(target[key], value); }
+    else target[key] = value;
+  }
+  return target;
+}
+function saveProfile(patch) {
+  mergePatch(state.profile, patch);
+  mergePatch(profileQueue.patch, patch);
+  if (!profileQueue.timer) profileQueue.timer = setTimeout(flushProfile, 40);
+  return profileQueue.last;
+}
+function flushProfile() {
+  clearTimeout(profileQueue.timer);
+  profileQueue.timer = null;
+  const patch = profileQueue.patch;
+  profileQueue.patch = {};
+  if (!state.user || !Object.keys(patch).length) return profileQueue.last;
+  profileQueue.last = setDoc(userRef(), patch, { merge: true }).catch(error => {
+    console.warn('Sauvegarde du profil en attente :', error);
+    toastOnce('Sauvegarde en attente de connexion. Tes modifications sont conservées localement.');
+  });
+  return profileQueue.last;
+}
+window.addEventListener('pagehide', flushProfile);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushProfile();
+  else if (document.visibilityState === 'visible' && state.user && activeChessAccount()) void checkLiveNewGames();
+});
+window.addEventListener('focus', () => { if (state.user && activeChessAccount()) void checkLiveNewGames(); });
+window.addEventListener('online', () => { if (state.user && activeChessAccount()) void checkLiveNewGames(true); });
+
+function applyProfile(data) {
+  state.profile = { ...data };
+  const baseAccounts = Object.fromEntries(ACCOUNT_KEYS.map(k => [k, null]));
+  state.profile.accounts = { ...baseAccounts, ...(data.accounts || {}) };
+  state.settings = {
+    boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f',
+    autoOrientation: true, showLegalMoves: true, analysisDepth: 16,
+    marketingConsent: false, acquisitionSource: '', ...(data.settings || {})
+  };
+  // Les anciennes palettes libres sont remplacées par des styles cohérents.
+  if (!['wood-dark', 'walnut', 'green', 'obsidian', 'classic'].includes(state.settings.boardStyle)) state.settings.boardStyle = 'wood-dark';
+  if (state.settings.autoOrientation === undefined) state.settings.autoOrientation = true;
+  if (state.settings.showLegalMoves === undefined) state.settings.showLegalMoves = true;
+  state.theme = data.theme || 'dark';
+  if (data.settings?.lang && data.settings.lang !== getLang()) setLang(data.settings.lang);
+  let key = data.activeChessAccountKey;
+  if (!state.profile.accounts[key]) key = ACCOUNT_KEYS.find(k => state.profile.accounts[k]) || 'chesscom';
+  state.activeChessAccountKey = key;
+}
+function reconcileProfile(data) {
+  if (JSON.stringify(data.subscription || null) !== JSON.stringify(state.profile.subscription || null)) { state.profile.subscription = data.subscription || null; if (state.sessionReady) refreshAccess(); }
+  const baseAccounts = Object.fromEntries(ACCOUNT_KEYS.map(k => [k, null]));
+  const accounts = { ...baseAccounts, ...(data.accounts || {}) };
+  const changed = ACCOUNT_KEYS.some(k => (accounts[k]?.username || '') !== (state.profile.accounts?.[k]?.username || ''));
+  if (!changed) return;
+  state.profile.accounts = accounts;
+  if (!accounts[state.activeChessAccountKey]) state.activeChessAccountKey = ACCOUNT_KEYS.find(k => accounts[k]) || 'chesscom';
+  renderAll();
+  const key = state.activeChessAccountKey;
+  if (accounts[key]) void openAccount(key);
+}
+function resetSession() {
+  ++state.analysisRun; state.engineBusy = false;
+  clearInterval(state.livePollTimer); state.livePollTimer = null;
+  for (const run of Object.values(syncRuns)) run.id++;
+  state.buckets = {}; state.profile = {}; state.pendingWelcome = false; state.profileCreationPromise = null; state.syncStatus = {};
+  state.currentGame = null; state.currentChess = null; state.analysis = [];
+  state.branch = null; state.selectedSquare = null; state.legalTargets = [];
+  state.activeChessAccountKey = 'chesscom';
+  state.access = null; state.sessionReady = false; state.servicesBooted = false; hidePlans();
+}
+function newProfileData(user) {
+  const baseAccounts = Object.fromEntries(ACCOUNT_KEYS.map(k => [k, null]));
+  return { displayName: displayName(user), email: user.email || '', accounts: baseAccounts, activeChessAccountKey: 'chesscom', settings: state.settings };
+}
+
+let bootSeq = 0;
+onAuthStateChanged(auth, async (user) => {
+  const seq = ++bootSeq;
+  state.user = user;
+  if (!user) { resetSession(); $('#auth-screen').classList.remove('hidden'); $('#app-shell').classList.add('hidden'); showDeviceProfilePicker(); return; }
+  $('#auth-screen').classList.add('hidden'); $('#app-shell').classList.remove('hidden');
+  try {
+    let data = null, fromCache = false;
+    try { const cached = await getDocFromCache(userRef()); if (cached.exists()) { data = cached.data(); fromCache = true; } } catch {}
+    if (!data) {
+      const snap = await getDoc(userRef());
+      if (seq !== bootSeq) return;
+      if (snap.exists()) data = snap.data();
+      else { data = newProfileData(user); state.pendingWelcome = true; state.profileCreationPromise = setDoc(userRef(), { ...data, createdAt: serverTimestamp() }, { merge: true }).catch(error => { console.warn(error); throw error; }); }
+    }
+    if (seq !== bootSeq) return;
+    applyProfile(data);
+    try { const w = sessionStorage.getItem('cr:wantedProfile'); sessionStorage.removeItem('cr:wantedProfile'); if (w && state.profile.accounts[w]) state.activeChessAccountKey = w; } catch {}
+    startSession();
+    void checkAdminAccess();
+    if (!state.profile.settings?.onboardingCompleted) showPreferencesOnboarding();
+    const nextParam = new URLSearchParams(location.search).get('next');
+    if (nextParam && /^payment(?:\.html)?(?:\?|$)/.test(nextParam)) {
+      window.location.assign(nextParam);
+      return;
+    }
+    if (new URLSearchParams(location.search).get('payment') === 'return') {
+      history.replaceState({}, '', location.pathname + location.hash);
+      toast('Retour du paiement. Vérification de ton abonnement…');
+      // Vérifie automatiquement jusqu'à ce que Maketou confirme le paiement
+      // (webhook en retard, réseau lent…), sans que l'utilisateur ait à cliquer.
+      let paymentChecks = 0;
+      const confirmPayment = async () => {
+        if (!state.user) return;
+        await pullSubscription(null, { silent: true });
+        if (state.access?.paid) { toast('Abonnement actif. Bon jeu !', 'success'); return; }
+        if (++paymentChecks < 30) setTimeout(() => void confirmPayment(), 4000);
+        else toast('Paiement en cours de confirmation. Tu peux actualiser dans un instant.', 'error');
+      };
+      setTimeout(() => void confirmPayment(), 1200);
+    }
+    if (fromCache) getDoc(userRef()).then(snap => { if (seq === bootSeq && snap.exists()) reconcileProfile(snap.data()); }).catch(() => {});
+  } catch (error) {
+    console.error(error);
+    toast('Impossible de charger ton espace pour le moment. Réessaie dans un instant.', 'error');
+  }
+});
+
+
+// Sélecteur de profils à l'ouverture de session (style galerie, sans reprendre d'assets tiers).
+function playProfileIntroSound() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [[392, 0, 0.16], [523.25, 0.19, 0.22], [659.25, 0.43, 0.28]].forEach(([frequency, delay, duration]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.075, now + delay + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now + delay); osc.stop(now + delay + duration + 0.02);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 1200);
+  } catch {}
+}
+function showProfilePicker() {
+  const entries = ACCOUNT_KEYS.filter(key => state.profile.accounts?.[key]?.username);
+  if (entries.length < 2) return;
+  let overlay = $('#profile-pick-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'profile-pick-overlay';
+    overlay.className = 'profile-pick-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    document.body.append(overlay);
+  }
+  overlay.innerHTML = `
+    <div class="profile-pick-dialog">
+      <div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div>
+      <h2>Qui joue aujourd’hui ?</h2>
+      <p>Choisis le profil dont tu veux retrouver les parties.</p>
+      <div class="profile-pick-grid">
+        ${entries.map(key => {
+          const account = state.profile.accounts[key];
+          const source = account.source === 'lichess' ? 'Lichess' : 'Chess.com';
+          return `<button type="button" class="profile-pick-card" data-pick-profile="${key}">
+            <span class="profile-pick-avatar">${avatarImgHtml(account.avatar, account.username)}</span>
+            <strong>${escapeHTML(account.username)}</strong>
+            <small>${source} · ${escapeHTML(syncText(key) || 'Profil connecté')}</small>
+          </button>`;
+        }).join('')}
+      </div>
+      <p class="profile-pick-hint">Tu pourras changer de profil à tout moment.</p>
+    </div>`;
+  overlay.addEventListener('click', event => {
+    const button = event.target.closest('[data-pick-profile]');
+    if (!button) return;
+    playProfileIntroSound();
+    const key = button.dataset.pickProfile;
+    overlay.remove();
+    if (key !== state.activeChessAccountKey) switchAccount(key);
+  });
+}
+
+// ---------------- Offres : essai gratuit (3 jours · 2 profils), Basic (10), Premium (20) ----------------
+function computeAccess() {
+  const created = Date.parse(auth.currentUser?.metadata?.creationTime || '') || state.profile?.createdAt || null;
+  return resolveAccess({ createdAtMs: created, subscription: state.profile?.subscription || null });
+}
+function refreshAccess() {
+  const before = state.access;
+  state.access = computeAccess();
+  const a = state.access;
+  if (before?.active && !a.active) {
+    // L'essai ou l'abonnement vient de se terminer : on met en pause synchronisation et analyse.
+    clearInterval(state.livePollTimer); state.livePollTimer = null;
+    for (const run of Object.values(syncRuns)) run.id++;
+    cancelAnalysis(); state.servicesBooted = false;
+  }
+  renderPlanUI();
+  if (state.user && !a.active) showPlans({ blocking: true });
+  else if (a.active && $('#plans-overlay')?.dataset.blocking === '1') hidePlans();
+  if (state.user && a.active && state.sessionReady && !state.servicesBooted) bootServices();
+  return a;
+}
+function requireAccess() { return !!refreshAccess().active; }
+function planLabel(plan) { return plan === 'trial' ? 'Essai gratuit' : plan === 'expired' ? 'Abonnement expiré' : PLANS[plan]?.label || plan; }
+function renderPlanUI() {
+  const a = state.access; if (!a) return;
+  const used = ACCOUNT_KEYS.filter(k => state.profile?.accounts?.[k]?.username).length;
+  const pill = $('#plan-pill');
+  if (pill) {
+    pill.classList.toggle('hidden', !state.user);
+    pill.dataset.plan = a.plan;
+    pill.textContent = a.plan === 'trial' ? `Essai gratuit · ${formatTimeLeft(a.msLeft, getLang())} restants`
+      : a.active ? planLabel(a.plan) : 'Abonnement expiré';
+  }
+  const panel = $('#plan-panel-body');
+  if (panel) {
+    const sub = state.profile?.subscription || {};
+    const dateMs = value => value?.toMillis?.() ?? (typeof value === 'number' ? value : Date.parse(value || '') || null);
+    const expires = a.expiresAt || dateMs(sub.expiresAt);
+    const activated = dateMs(sub.activatedAt) || (expires ? expires - (sub.period === 'annual' ? 365 : 30) * 86400000 : null);
+    const progress = expires && activated ? Math.max(0, Math.min(100, ((Date.now() - activated) / Math.max(1, expires - activated)) * 100)) : 0;
+    const provider = sub.provider === 'admin' ? 'Accès offert par l’administration' : sub.provider === 'maketou' ? 'Paiement sécurisé Maketou' : 'Offre gratuite';
+    const timeRow = a.plan === 'trial'
+      ? `<div class="setting-row"><div><strong>Temps restant</strong></div><span class="plan-value">${escapeHTML(formatTimeLeft(a.msLeft, getLang()))}</span></div>`
+      : expires ? `<div class="setting-row"><div><strong>${a.active ? 'Prochaine échéance' : 'Date d’expiration'}</strong></div><span class="plan-value">${escapeHTML(new Date(expires).toLocaleDateString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric' }))}</span></div>` : '';
+    const progressRow = a.paid && expires ? `<div class="subscription-tracking"><div><strong>Suivi de ton abonnement</strong><span>${a.active ? 'Accès actif' : 'Accès expiré'} · ${Math.max(0, Math.ceil((expires - Date.now()) / 86400000))} jour(s) restant(s)</span></div><div class="subscription-track"><i style="width:${progress}%"></i></div></div>` : '';
+    panel.innerHTML = `
+      <div class="setting-row"><div><strong>Offre actuelle</strong></div><span class="plan-badge" data-plan="${a.plan}">${escapeHTML(planLabel(a.plan))}</span></div>
+      <div class="setting-row"><div><strong>Statut</strong></div><span class="plan-value">${a.active ? 'Actif' : 'Inactif'}</span></div>
+      <div class="setting-row"><div><strong>Mode d’attribution</strong></div><span class="plan-value">${escapeHTML(provider)}</span></div>
+      <div class="setting-row"><div><strong>Profils utilisés</strong></div><span class="plan-value">${used} / ${a.maxProfiles}</span></div>
+      ${timeRow}${progressRow}
+      <button type="button" class="button button-primary" data-open-plans>${a.paid ? 'Renouveler / changer d’offre' : 'Voir les offres'}</button>`;
+  }
+}
+function hidePlans() { $('#plans-overlay')?.remove(); }
+function showPlans({ blocking = false } = {}) {
+  const a = state.access || computeAccess();
+  let overlay = $('#plans-overlay');
+  if (blocking && overlay && overlay.dataset.blocking === '1') return;
+  overlay?.remove();
+  overlay = document.createElement('div');
+  overlay.id = 'plans-overlay'; overlay.className = 'plans-overlay'; overlay.dataset.blocking = blocking ? '1' : '0';
+  overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
+  const hadPaid = !!state.profile?.subscription?.plan;
+  const title = blocking ? (hadPaid ? 'Abonnement expiré' : 'Ton essai gratuit est terminé') : 'Choisis ton offre';
+  const card = plan => {
+    const price = PLAN_PRICES[billingPeriod][plan];
+    return `
+    <article class="plan-card ${plan === 'premium' ? 'featured' : ''} ${a.plan === plan ? 'current' : ''}">
+      ${plan === 'premium' ? '<span class="plan-ribbon">Recommandé</span>' : ''}
+      <h3>${PLANS[plan].label}</h3>
+      <div class="plan-price">
+        <span class="plan-price-current">${escapeHTML(price.main)}</span>
+        <small>${price.unit}</small>
+        ${price.old ? `<s class="plan-price-old" aria-label="Ancien prix">${escapeHTML(price.old)}</s>` : ''}
+        ${price.save ? `<span class="plan-save">${escapeHTML(price.save)}</span>` : ''}
+      </div>
+      <div class="plan-note">${billingPeriod === 'annual' ? 'Paiement unique valable 1 an' : 'Paiement valable 1 mois'} · Prix en dollars US</div>
+      <ul>${PLAN_FEATURES[plan].map(f => `<li><i class="fa-solid fa-check"></i>${f}</li>`).join('')}</ul>
+      <button type="button" class="button ${plan === 'premium' ? 'button-primary' : 'button-outline'}" data-checkout="${plan}" ${a.plan === plan ? 'disabled' : ''}>${a.plan === plan ? 'Offre actuelle' : plan === 'basic' ? 'Choisir Basic' : 'Choisir Premium'}</button>
+    </article>`;
+  };
+  overlay.innerHTML = `
+    <div class="plans-dialog">
+      <div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div>
+      <h2>${title}</h2>
+      <p>Choisis une offre pour continuer à utiliser ChessReview. Tes profils et tes parties sont conservés.</p>
+      <div class="billing-toggle" role="group" aria-label="Durée"><button type="button" data-billing="monthly" class="${billingPeriod === 'monthly' ? 'on' : ''}">Mensuel</button><button type="button" data-billing="annual" class="${billingPeriod === 'annual' ? 'on' : ''}">Annuel</button></div>
+      <div class="plan-grid">${card('basic')}${card('premium')}</div>
+      <p class="plan-hint">Paiement sécurisé par Maketou, en dollars US. Compte : <b data-no-i18n>${escapeHTML(state.user?.email || '')}</b></p>
+      <div class="plan-actions">
+        <button type="button" class="button button-outline" data-plan-refresh>J'ai déjà payé — actualiser</button>
+        ${blocking ? '<button type="button" class="button button-outline" data-plan-logout>Se déconnecter</button>' : '<button type="button" class="button button-outline" data-plan-close>Fermer</button>'}
+      </div>
+    </div>`;
+  overlay.addEventListener('click', async event => {
+    const bill = event.target.closest('[data-billing]');
+    if (bill) { billingPeriod = bill.dataset.billing; showPlans({ blocking }); return; }
+    const checkout = event.target.closest('[data-checkout]');
+    if (checkout) {
+      await startMaketouCheckout(checkout.dataset.checkout, checkout, overlay);
+    } else if (event.target.closest('[data-plan-refresh]')) await pullSubscription(event.target.closest('[data-plan-refresh]'));
+    else if (event.target.closest('[data-plan-logout]')) logout(event);
+    else if (event.target.closest('[data-plan-close]') || (!blocking && event.target === overlay)) hidePlans();
+  });
+  document.body.append(overlay);
+}
+// La sélection de l'offre ouvre notre page de paiement dédiée (prix en USD,
+// récapitulatif clair et choix du moyen de paiement), puis Maketou prend le relais.
+function startMaketouCheckout(plan, button) {
+  if (!['basic', 'premium'].includes(plan) || !auth.currentUser) return;
+  const url = new URL('payment.html', location.href);
+  url.searchParams.set('plan', plan);
+  url.searchParams.set('period', billingPeriod === 'annual' ? 'annual' : 'monthly');
+  if (getLang() === 'fr') url.searchParams.set('lang', 'fr');
+  window.location.assign(url.href);
+}
+
+async function pullSubscription(button, { silent = false } = {}) {
+  if (!state.user) return;
+  if (button) setBusy(button, true, 'Vérification…');
+  try {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      await fetch('/.netlify/functions/maketou-verify', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    } catch (error) { console.warn('Vérification serveur du paiement :', error); }
+    const snap = await getDoc(userRef());
+    if (snap.exists()) state.profile.subscription = snap.data().subscription || null;
+    const a = refreshAccess();
+    if (!silent) toast(a.paid ? 'Abonnement actif.' : 'Aucun abonnement actif détecté pour le moment.', a.paid ? 'success' : 'error');
+  } catch (error) { console.warn('Abonnement :', error); if (!silent) toast('Impossible de vérifier l’abonnement pour le moment.', 'error'); }
+  finally { if (button) setBusy(button, false); }
+}
+document.addEventListener('click', event => { if (event.target.closest('[data-open-plans]') || event.target.closest('#plan-pill')) showPlans(); });
+setInterval(() => { if (state.user && state.access) refreshAccess(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && state.user && state.access && !state.access.paid) void pullSubscription(null, { silent: true }); });
+
+const DEVICE_KEY = 'cr:deviceProfiles';
+function saveDeviceProfiles() {
+  try {
+    const profiles = ACCOUNT_KEYS.filter(k => state.profile.accounts?.[k]?.username).map(k => { const a = state.profile.accounts[k]; return { key: k, username: a.username, source: a.source || 'chess.com', avatar: a.avatar || '' }; });
+    if (profiles.length) localStorage.setItem(DEVICE_KEY, JSON.stringify({ uid: state.user?.uid, email: state.user?.email || '', profiles }));
+  } catch {}
+}
+function showDeviceProfilePicker() {
+  let data = null; try { data = JSON.parse(localStorage.getItem(DEVICE_KEY)); } catch {}
+  if (!data?.profiles?.length) return false;
+  $('#profile-pick-overlay')?.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'profile-pick-overlay'; overlay.className = 'profile-pick-overlay'; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
+  overlay.innerHTML = `<div class="profile-pick-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div>
+    <h2>Qui joue aujourd’hui ?</h2><p>Choisis un profil, puis reconnecte-toi pour retrouver ses parties.</p>
+    <div class="profile-pick-grid">${data.profiles.map(a => `<button type="button" class="profile-pick-card" data-device-profile="${escapeHTML(a.key)}"><span class="profile-pick-avatar">${avatarImgHtml(a.avatar, a.username)}</span><strong>${escapeHTML(a.username)}</strong><small>${a.source === 'lichess' ? 'Lichess' : 'Chess.com'}</small></button>`).join('')}</div>
+    <p class="profile-pick-hint"><button type="button" class="text-button" data-device-other>Utiliser un autre compte</button> · <button type="button" class="text-button" data-device-forget>Retirer de cet appareil</button></p></div>`;
+  overlay.addEventListener('click', event => {
+    if (event.target.closest('[data-device-forget]')) { try { localStorage.removeItem(DEVICE_KEY); } catch {} overlay.remove(); return; }
+    const pick = event.target.closest('[data-device-profile]');
+    if (pick) { try { sessionStorage.setItem('cr:wantedProfile', pick.dataset.deviceProfile); } catch {} const em = $('#auth-email'); if (em && data.email) em.value = data.email; }
+    if (pick || event.target.closest('[data-device-other]')) overlay.remove();
+  });
+  document.body.append(overlay);
+  return true;
+}
+function startSession() {
+  saveDeviceProfiles();
+  applySettings(); resetAnalysisView({ keepPage: true });
+  state.sessionReady = true; state.servicesBooted = false;
+  refreshAccess();
+  renderAll();
+  if (state.access.active && !state.servicesBooted) bootServices();
+}
+function bootServices() {
+  state.servicesBooted = true;
+  showProfilePicker();
+  setTimeout(() => ensureEngine().catch(error => console.warn('Préchargement moteur :', error)), 600);
+  resumePendingDeletes();
+  startLiveWatcher();
+  void refreshAllConnectedProfiles();
+  if (!activeChessAccount()) { navigate('accounts'); $('#connect-banner')?.classList.remove('hidden'); return; }
+  void openAccount(state.activeChessAccountKey);
+  // Les autres profils sont lus en arrière-plan (stockage local) pour que le changement
+  // de profil soit instantané, puis synchronisés un par un jusqu'à ce que leur
+  // historique soit complet, sur les deux plateformes.
+  const others = ACCOUNT_KEYS.filter(k => k !== state.activeChessAccountKey && state.profile.accounts?.[k]?.username).slice(0, 8);
+  (async () => {
+    for (const k of others) {
+      await sleep(250);
+      await preloadLocalGames(k).catch(() => {});
+    }
+    for (const k of others) {
+      await sleep(900);
+      if (state.profile.accounts?.[k]?.username && state.access?.active) {
+        await syncAccount(k, { full: false, quiet: true }).catch(() => {});
+      }
+    }
+  })();
+}
+async function preloadLocalGames(key) {
+  const b = bucket(key); const username = accountUsername(key);
+  if (!username || b.loaded || b.loading || b.games.length) return;
+  const local = await readLocalGames(username);
+  if (!local.length || b.loaded || b.games.length) return;
+  b.games = sortGames(local); b.gameIds = new Set(b.games.map(g => g.id)); b.totals = totalsFromGames(b.games);
+}
+async function logout(event) {
+  event?.preventDefault?.();
+  // La déconnexion ne doit jamais dépendre d'une écriture Firestore :
+  // une connexion lente ou hors ligne ne doit pas bloquer signOut().
+  const buttons = [$('#logout-button'), $('#settings-logout')].filter(Boolean);
+  saveDeviceProfiles(); navDrawer.close(); hidePlans();
+  $('#app-shell').classList.add('hidden'); $('#auth-screen').classList.remove('hidden'); showDeviceProfilePicker();
+  buttons.forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); });
+  try {
+    try { await Promise.race([Promise.resolve(flushProfile()).catch(error => console.warn('Sauvegarde avant déconnexion :', error)), new Promise(resolve => setTimeout(resolve, 1200))]); }
+    catch (error) { console.warn('Sauvegarde avant déconnexion ignorée :', error); }
+    clearInterval(state.livePollTimer);
+    await signOut(auth);
+    toast('Tu es déconnecté.');
+  } catch (error) {
+    toast(authError(error), 'error');
+  } finally {
+    buttons.forEach(button => { button.disabled = false; button.removeAttribute('aria-busy'); });
+  }
+}
+$('#logout-button')?.addEventListener('click', logout);
+$('#settings-logout')?.addEventListener('click', logout);
+
+// Service Worker optionnel pour veille / notification de synchronisation
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.periodicSync?.register?.('chessreview-periodic-sync', { minInterval: 15 * 60 * 1000 }).catch(() => {});
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'chessreview:bg-sync' && state.user && activeChessAccount()) void checkLiveNewGames(true);
+  });
+}
+
+// ---------------- Stockage complet & synchronisation sans troncature ----------------
+const accountUsername = key => state.profile.accounts?.[key]?.username?.toLowerCase() || '';
+const sortGames = list => list.sort((a, b) => Number(b.endTime || 0) - Number(a.endTime || 0) || String(b.date || '').localeCompare(String(a.date || '')));
+function totalsFromGames(list) {
+  let wins = 0, losses = 0, draws = 0, analysed = 0;
+  for (const g of list) {
+    if (g.playerResult === 'win') wins++;
+    else if (g.playerResult === 'loss') losses++;
+    else if (g.playerResult === 'draw') draws++;
+    if (g.reviewed || g.analysed) analysed++;
+  }
+  return { total: list.length, wins, losses, draws, analysed };
+}
+function paintIfActive(key) {
+  if (key !== state.activeChessAccountKey) return;
+  renderDashboard(); renderGames(); renderStats(); paintSyncStatus(); updateUserUI();
+}
+function ensureLoaded(key) {
+  const b = bucket(key);
+  if (b.loaded === true) return Promise.resolve();
+  return b.loading ||= loadAccountGames(key).catch(error => console.warn('Chargement des parties :', error)).finally(() => { b.loading = null; });
+}
+
+async function loadAccountGames(key) {
+  const username = accountUsername(key);
+  const b = bucket(key);
+  if (!username) {
+    Object.assign(b, { games: [], gameIds: new Set(), totals: emptyTotals(), loaded: false });
+    paintIfActive(key);
+    return;
+  }
+  const seq = b.seq = (b.seq || 0) + 1;
+
+  // 1) Lecture instantanée de TOUTES les parties depuis le stockage local (0 attente réseau, 10 000+ parties OK)
+  const local = await readLocalGames(username);
+  if (seq !== b.seq) return;
+  if (local.length) {
+    b.games = sortGames(local);
+    b.gameIds = new Set(b.games.map(g => g.id));
+    b.totals = totalsFromGames(b.games);
+    b.loaded = true;
+    paintIfActive(key);
+  }
+
+  // 2) Réconciliation cloud complète en arrière-plan (récupère d'éventuelles parties ou bilans faits sur un autre appareil)
+  if (!b.cloudSynced && state.user) {
+    b.cloudSynced = true;
+    void reconcileCloudGames(key, username, seq);
+  } else {
+    b.loaded = true;
+    paintIfActive(key);
+  }
+}
+
+async function reconcileCloudGames(key, username, seq) {
+  const b = bucket(key);
+  try {
+    const cloudList = [];
+    let cursor = null;
+    // Lecture paginée par 500 pour ne jamais manquer de parties même au-delà de 10 000
+    for (let page = 0; ; page++) {
+      const constraints = [where('accountUsername', '==', username), orderBy('endTime', 'desc'), limit(500)];
+      if (cursor) constraints.push(startAfterDoc(cursor));
+      const snap = await getDocs(query(gamesRef(), ...constraints)).catch(() => null);
+      if (!snap || snap.empty || seq !== b.seq) break;
+      snap.docs.forEach(d => {
+        const data = d.data();
+        cloudList.push({ id: d.id, ...data });
+      });
+      if (snap.docs.length < 500) break;
+      cursor = snap.docs.at(-1);
+    }
+    if (seq !== b.seq) return;
+    if (cloudList.length) {
+      const map = new Map(b.games.map(g => [g.id, g]));
+      let changed = false;
+      for (const cg of cloudList) {
+        const existing = map.get(cg.id);
+        if (!existing) {
+          map.set(cg.id, cg);
+          changed = true;
+        } else if ((cg.reviewed && !existing.reviewed) || (cg.pgn && !existing.pgn) || ((cg.updatedAt?.seconds || 0) > (existing.updatedAt?.seconds || 0))) {
+          map.set(cg.id, { ...existing, ...cg });
+          changed = true;
+        }
+      }
+      if (changed) {
+        b.games = sortGames([...map.values()]);
+        b.gameIds = new Set(b.games.map(g => g.id));
+        b.totals = totalsFromGames(b.games);
+        void writeLocalGames(username, b.games);
+      }
+    }
+    b.loaded = true;
+    paintIfActive(key);
+  } catch (error) {
+    console.warn('Réconciliation cloud :', error);
+    b.loaded = true;
+    paintIfActive(key);
+  }
+}
+
+// Helper pagination cloud
+const startAfterDoc = d => startAfter(d);
+
+// Écriture cloud en arrière-plan par lots de 450 (non bloquante)
+async function writeGamesCloud(games) {
+  if (!state.user || !games.length) return;
+  await mapWithConcurrency(chunkArray(games, 450), 3, async part => {
+    const batch = writeBatch(db);
+    for (const game of part) {
+      const { id, ...payload } = game;
+      batch.set(doc(gamesRef(), id), { ...payload, updatedAt: serverTimestamp() }, { merge: true });
+    }
+    await batch.commit().catch(err => console.warn('Synchronisation cloud en attente :', err));
+  });
+}
+
+async function commitGames(key, games) {
+  if (!games.length) return 0;
+  const b = bucket(key);
+  const username = accountUsername(key);
+  const map = new Map(b.games.map(g => [g.id, g]));
+  const freshOrUpdated = [];
+  let added = 0;
+
+  for (const game of games) {
+    if (!game?.id) continue;
+    const prev = map.get(game.id);
+    if (!prev) {
+      map.set(game.id, game);
+      freshOrUpdated.push(game);
+      added++;
+    } else if ((!prev.pgn && game.pgn) || (prev.result === '*' && game.result !== '*') || (game.fairPlay && !prev.fairPlay)) {
+      const merged = { ...prev, ...game, reviewed: prev.reviewed, analysed: prev.analysed, analysis: prev.analysis, analysisVersion: prev.analysisVersion, accuracy: prev.accuracy, evalStart: prev.evalStart };
+      map.set(game.id, merged);
+      freshOrUpdated.push(merged);
+    }
+  }
+  if (!freshOrUpdated.length) return 0;
+
+  b.games = sortGames([...map.values()]);
+  b.gameIds = new Set(b.games.map(g => g.id));
+  b.totals = totalsFromGames(b.games);
+  paintIfActive(key);
+
+  await writeLocalGames(username, freshOrUpdated);
+  void writeGamesCloud(freshOrUpdated);
+  return added;
+}
+
+async function stableId(text) {
+  const data = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+
+function playerResult(headers, username) {
+  const white = (headers.White || '').toLowerCase();
+  const black = (headers.Black || '').toLowerCase();
+  const result = headers.Result || '*';
+  const target = (username || '').toLowerCase();
+  const isWhite = white === target;
+  const isBlack = black === target;
+  if (result === '1/2-1/2') return 'draw';
+  if (result === '1-0') return isWhite ? 'win' : isBlack ? 'loss' : 'unknown';
+  if (result === '0-1') return isWhite ? 'loss' : isBlack ? 'win' : 'unknown';
+  return 'unknown';
+}
+
+// ---------------- Décodeur TCN Chess.com & PGN résilient ----------------
+const TCN_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?{~}(^)[_]@#$,./&-*++=';
+const TCN_PROMOS = 'qnrbkp';
+function decodeTcnToPgn(tcn, headers = {}) {
+  if (!tcn || typeof tcn !== 'string' || tcn.length < 2) return '';
+  try {
+    const chess = headers.FEN ? new Chess(headers.FEN) : new Chess();
+    for (let i = 0; i + 1 < tcn.length; i += 2) {
+      let s1 = TCN_CHARS.indexOf(tcn[i]);
+      let s2 = TCN_CHARS.indexOf(tcn[i + 1]);
+      if (s1 < 0 || s2 < 0) break;
+      let promo;
+      if (s2 > 63) {
+        promo = TCN_PROMOS[Math.floor((s2 - 64) / 3)];
+        s2 = s1 + (s1 < 16 ? -8 : 8) + ((s2 - 64) % 3) - 1;
+      }
+      if (s1 > 63) break;
+      const from = 'abcdefgh'[s1 % 8] + (Math.floor(s1 / 8) + 1);
+      const to = 'abcdefgh'[s2 % 8] + (Math.floor(s2 / 8) + 1);
+      const mv = chess.move({ from, to, promotion: promo });
+      if (!mv) break;
+    }
+    return chess.history().length ? chess.pgn() : '';
+  } catch { return ''; }
+}
+
+function parseGamePgn(pgnText) {
+  const chess = new Chess();
+  if (!pgnText) return null;
+  try {
+    chess.loadPgn(pgnText, { strict: false });
+    if (chess.history().length) return chess;
+  } catch {}
+  try {
+    const stripped = String(pgnText)
+      .replace(/\{[^}]*\}/g, ' ')
+      .replace(/;[^\n]*/g, ' ')
+      .replace(/\([^()]*\)/g, ' ');
+    const c2 = new Chess();
+    c2.loadPgn(stripped, { strict: false });
+    if (c2.history().length) return c2;
+  } catch {}
+  try {
+    const fenMatch = String(pgnText).match(/^\[FEN\s+"([^"]+)"\]/mi);
+    const c3 = fenMatch ? new Chess(fenMatch[1]) : new Chess();
+    const body = String(pgnText).replace(/^\[.*\]\s*$/gm, ' ').replace(/\{[^}]*\}/g, ' ').replace(/\([^()]*\)/g, ' ');
+    const tokens = body.split(/\s+/).filter(t => t && !/^\d+\.+$/.test(t) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t));
+    for (const tok of tokens) {
+      if (!c3.move(tok.replace(/[!?]+$/, ''), { strict: false })) break;
+    }
+    if (c3.history().length) return c3;
+  } catch {}
+  return null;
+}
+
+// ---------------- Conversion des parties Chess.com (TOUTES sans exception, fair-play inclus) ----------------
+function pgnHeaders(pgn) {
+  const headers = {};
+  for (const match of String(pgn || '').matchAll(/^\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]\s*$/gm)) headers[match[1]] = match[2].replace(/\\"/g, '"');
+  return headers;
+}
+function quickMoveCount(pgn) {
+  const text = String(pgn || '').replace(/^\[.*\]\s*$/gm, '').replace(/\{[^}]*\}/g, ' ').replace(/\([^)]*\)/g, ' ');
+  return text.split(/\s+/).filter(token => token && !/^\d+\.+$/.test(token) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token)).length;
+}
+function openingFromUrl(url = '') {
+  const slug = String(url).split(/[?#]/)[0].split('/').filter(Boolean).pop() || '';
+  if (!slug || /^https?:$/.test(slug)) return { name: '', bookPly: 0 };
+  const tokens = [...slug.matchAll(/(\d+)(\.\.\.|\.)/g)];
+  let cut = slug.length, bookPly = 0;
+  if (tokens.length) {
+    cut = tokens[0].index;
+    const last = tokens.at(-1);
+    const number = Number(last[1]);
+    bookPly = last[2] === '...' ? number * 2 : number * 2 - 1;
+  }
+  let name = slug.slice(0, cut);
+  try { name = decodeURIComponent(name); } catch {}
+  return { name: name.replace(/-+$/, '').replace(/-/g, ' ').trim(), bookPly };
+}
+function ecoUrlOf(game) {
+  if (/^https?:\/\//.test(game?.opening || '')) return game.opening;
+  const fromOpening = String(game?.opening || '').match(/https?:\/\/\S+/);
+  if (fromOpening) return fromOpening[0];
+  return pgnHeaders(game?.pgn).ECOUrl || '';
+}
+function displayOpening(game) {
+  const raw = String(game?.opening || '');
+  if (!/https?:\/\//.test(raw) && !/^ECO\s/.test(raw)) return raw;
+  return openingFromUrl(ecoUrlOf(game)).name || pgnHeaders(game?.pgn).Opening || raw.replace(/^ECO\s+/, '');
+}
+
+const LOSS_CODES = new Set(['checkmated', 'resigned', 'timeout', 'abandoned', 'lose', 'bughousepartnerlose', 'fair_play', 'fairplay', 'cheat', 'rules']);
+const DRAW_CODES = new Set(['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient', 'threecheck', 'kingofthehill']);
+
+function chessGameFromApi(game, username) {
+  let pgn = typeof game.pgn === 'string' ? game.pgn : '';
+  const headers = pgnHeaders(pgn);
+  if (!pgn && game.tcn) {
+    const reconstructed = decodeTcnToPgn(game.tcn, headers);
+    if (reconstructed) {
+      const whiteN = game.white?.username || 'Blancs';
+      const blackN = game.black?.username || 'Noirs';
+      pgn = `[White "${whiteN}"]\n[Black "${blackN}"]\n\n${reconstructed}`;
+    }
+  }
+  const white = game.white?.username || headers.White || 'Blancs';
+  const black = game.black?.username || headers.Black || 'Noirs';
+  const wRes = String(game.white?.result || '').toLowerCase();
+  const bRes = String(game.black?.result || '').toLowerCase();
+
+  let result = '*';
+  if (wRes === 'win') result = '1-0';
+  else if (bRes === 'win') result = '0-1';
+  else if (DRAW_CODES.has(wRes) || DRAW_CODES.has(bRes)) result = '1/2-1/2';
+  else if (LOSS_CODES.has(wRes) && !LOSS_CODES.has(bRes)) result = '0-1';
+  else if (LOSS_CODES.has(bRes) && !LOSS_CODES.has(wRes)) result = '1-0';
+  else if (['1-0', '0-1', '1/2-1/2'].includes(headers.Result)) result = headers.Result;
+
+  const termination = String(headers.Termination || '').toLowerCase();
+  const fairPlay = /fair.?play|cheat|closed/i.test(`${wRes} ${bRes} ${termination}`);
+  const isoDate = game.end_time ? new Date(game.end_time * 1000).toISOString().slice(0, 10) : (headers.UTCDate || headers.Date || '').replace(/\./g, '-');
+  const opening = openingFromUrl(game.eco || headers.ECOUrl || '');
+  const moves = quickMoveCount(pgn);
+
+  return {
+    pgn, source: 'chess.com', white, black,
+    whiteElo: game.white?.rating || headers.WhiteElo || '',
+    blackElo: game.black?.rating || headers.BlackElo || '',
+    result, playerResult: playerResult({ White: white, Black: black, Result: result }, username),
+    date: isoDate || null,
+    timeControl: game.time_control || headers.TimeControl || '—',
+    opening: opening.name || headers.Opening || 'Ouverture non renseignée',
+    eco: headers.ECO || '', bookPly: opening.bookPly || 0,
+    url: game.url || headers.Link || '', movesCount: moves, reviewable: moves > 0 && !!pgn,
+    accountUsername: username.toLowerCase(), endTime: Number(game.end_time || 0),
+    whiteAvatar: game.white?.avatar || '', blackAvatar: game.black?.avatar || '',
+    rated: !!game.rated, fairPlay, rules: game.rules || 'chess'
+  };
+}
+
+async function chessFetch(path, attempts = 4, asText = false) {
+  const direct = `https://api.chess.com/pub/${path}`;
+  const proxy = `/api/chesscom?path=${encodeURIComponent(path)}`;
+  let lastError;
+  for (const target of [direct, proxy]) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const response = await fetch(target, { headers: { 'Accept': asText ? 'text/plain, application/x-chess-pgn, */*' : 'application/json' } });
+        if (response.status === 429) { await sleep(500 * (attempt + 1)); continue; }
+        if (response.status === 404 && target === proxy) break;
+        if (response.status === 404) { const error = new Error('Profil introuvable sur Chess.com.'); error.notFound = true; throw error; }
+        if (!response.ok) throw new Error(`Service temporairement indisponible (${response.status})`);
+        return response;
+      } catch (error) {
+        lastError = error;
+        if (error.notFound) throw error;
+        if (attempt < attempts - 1) await sleep(280 * (attempt + 1));
+      }
+    }
+  }
+  throw lastError || new Error('Chess.com ne répond pas pour le moment.');
+}
+const chessFetchUrl = (url, asText = false) => { const u = new URL(url); return chessFetch(u.pathname.replace(/^\/pub\//, ''), 4, asText); };
+
+async function mapWithConcurrency(items, concurrency, worker, onProgress) {
+  const output = new Array(items.length);
+  let cursor = 0, completed = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      output[index] = await worker(items[index], index);
+      completed++;
+      onProgress?.(completed, items.length);
+    }
+  });
+  await Promise.all(runners);
+  return output;
+}
+
+// ---------------- Profil Chess.com complet (Photo + Titre + Classements) ----------------
+async function fetchLichessProfile(username) {
+  const res = await fetch(`https://lichess.org/api/user/${encodeURIComponent(username)}`);
+  if (res.status === 404) { const e = new Error('introuvable'); e.notFound = true; throw e; }
+  if (!res.ok) throw new Error(`Lichess ${res.status}`);
+  const p = await res.json(); const pf = p.perfs || {}; const name = p.username || username;
+  return { source: 'lichess', username: name, avatar: '', title: p.title || '', name: p.profile?.realName || '', status: '', url: `https://lichess.org/@/${name}`,
+    ratings: { rapid: pf.rapid?.rating || null, blitz: pf.blitz?.rating || null, bullet: pf.bullet?.rating || null, daily: pf.correspondence?.rating || null }, profileFetchedAt: Date.now() };
+}
+function lichessGameToItem(g, username) {
+  const w = g.players?.white, b = g.players?.black;
+  const nm = p => p?.user?.name || (p?.aiLevel ? `Stockfish ${p.aiLevel}` : 'Anonyme');
+  const white = nm(w), black = nm(b);
+  let result = '*';
+  if (g.winner === 'white') result = '1-0'; else if (g.winner === 'black') result = '0-1'; else if (['draw', 'stalemate'].includes(g.status)) result = '1/2-1/2';
+  const clk = g.clock; const pgn = g.pgn || ''; const moves = quickMoveCount(pgn);
+  return { pgn, source: 'lichess', white, black, whiteElo: w?.rating || '', blackElo: b?.rating || '', result,
+    playerResult: playerResult({ White: white, Black: black, Result: result }, username),
+    date: new Date(g.createdAt).toISOString().slice(0, 10),
+    timeControl: clk ? `${clk.initial}${clk.increment ? '+' + clk.increment : ''}` : '—',
+    opening: g.opening?.name || 'Ouverture non renseignée', eco: g.opening?.eco || '', bookPly: g.opening?.ply || 0,
+    url: `https://lichess.org/${g.id}`, movesCount: moves, reviewable: moves > 0 && !!pgn && ['standard', 'fromPosition'].includes(g.variant),
+    accountUsername: username.toLowerCase(), endTime: Math.floor((g.lastMoveAt || g.createdAt) / 1000),
+    whiteAvatar: '', blackAvatar: '', rated: !!g.rated, fairPlay: false, rules: g.variant === 'standard' ? 'chess' : g.variant };
+}
+async function readLichessNdjson(response, onGame) {
+  // Lecture en flux : on traite chaque partie dès son arrivée, sans attendre
+  // que tout le corps de la réponse soit téléchargé.
+  if (!response.body?.getReader) {
+    const text = await response.text();
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try { const game = JSON.parse(line); if (game?.id) await onGame(game); } catch {}
+    }
+    return;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    let newline;
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (!line) continue;
+      try { const game = JSON.parse(line); if (game?.id) await onGame(game); } catch {}
+    }
+    if (done) break;
+  }
+  if (buffer.trim()) {
+    try { const game = JSON.parse(buffer); if (game?.id) await onGame(game); } catch {}
+  }
+}
+
+async function syncLichess(key, full) {
+  const acc = state.profile.accounts[key];
+  const username = acc.username;
+  await ensureLoaded(key);
+
+  // Même expérience de synchronisation que Chess.com : récupération initiale
+  // de l'historique, progression visible par lots, puis mises à jour incrémentales.
+  // Lichess n'a pas d'archives mensuelles : son export NDJSON est paginé par date.
+  const PAGE_SIZE = 3000;
+  // Un historique incomplet (import interrompu, première connexion, réseau coupé) reprend
+  // automatiquement là où il s'était arrêté, jusqu'à ce que TOUTES les parties soient traitées.
+  const isInitialImport = full || acc.historyComplete !== true;
+  const resumeMs = Number(acc.oldestSyncedMs || 0) || null;
+  let since = isInitialImport ? null : (Number(acc.lastSyncedMs || 0) || null);
+  let until = isInitialImport && acc.historyComplete !== true && resumeMs ? resumeMs - 1 : null;
+  let processed = 0;
+  let added = 0;
+  let newestSeen = Number(acc.lastSyncedMs || 0);
+  let page = 0;
+  let keepGoing = true;
+  let reachedEnd = false;
+  let oldestSeen = resumeMs;
+
+  while (keepGoing) {
+    page++;
+    const params = new URLSearchParams({ max: String(PAGE_SIZE), pgnInJson: 'true', opening: 'true', clocks: 'false' });
+    if (since) params.set('since', String(since));
+    if (until) params.set('until', String(until));
+    const url = `https://lichess.org/api/games/user/${encodeURIComponent(username)}?${params.toString()}`;
+    setSyncMessage(key, page === 1 ? 'Connexion à Lichess · récupération des parties…' : `Lichess · récupération du lot ${page}…`, {
+      mode: 'indeterminate', gamesLoaded: bucket(key).totals.total, page, processed
+    });
+
+    let response;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      response = await fetch(url, { headers: { Accept: 'application/x-ndjson' } });
+      if (response.status !== 429 && response.status < 500) break;
+      if (attempt < 2) await sleep(1200 * (attempt + 1));
+    }
+    if (!response?.ok) throw new Error(response?.status === 429
+      ? 'Lichess limite temporairement les demandes. Réessaie dans quelques instants.'
+      : `Lichess ${response?.status || 'indisponible'}`);
+
+    const games = [];
+    let flushed = 0;
+    let oldestInPage = Infinity;
+    let newestInPage = 0;
+    await readLichessNdjson(response, async game => {
+      const item = lichessGameToItem(game, username);
+      item.id = await stableId(`lichess:${game.id}`);
+      games.push(item);
+      if (games.length - flushed >= 400) { const part = games.slice(flushed); flushed = games.length; added += await commitGames(key, part); setSyncMessage(key, `Lichess · ${formatNumber(processed + games.length)} parties récupérées · lot ${page}`, { mode: 'indeterminate', gamesLoaded: bucket(key).totals.total, page, processed: processed + games.length }); }
+      const createdAt = Number(game.createdAt) || 0;
+      if (createdAt) { oldestInPage = Math.min(oldestInPage, createdAt); newestInPage = Math.max(newestInPage, createdAt); }
+    });
+
+    if (games.length) {
+      added += await commitGames(key, games.slice(flushed));
+      processed += games.length;
+      newestSeen = Math.max(newestSeen, newestInPage);
+      const b = bucket(key);
+      b.totals = totalsFromGames(b.games);
+      patchAccount(key, {
+        lastSyncedAt: new Date().toISOString(),
+        lastSyncedMs: Math.max(newestSeen + 1, Number(acc.lastSyncedMs || 0)),
+        ...(isInitialImport && Number.isFinite(oldestInPage) && oldestInPage > 0
+          ? { oldestSyncedMs: oldestSeen = oldestSeen ? Math.min(oldestSeen, oldestInPage) : oldestInPage }
+          : {})
+      });
+    }
+
+    setSyncMessage(key, `Lichess · ${formatNumber(processed)} parties récupérées · lot ${page}`, {
+      mode: 'indeterminate', gamesLoaded: bucket(key).totals.total, page, processed
+    });
+
+    // On poursuit vers les parties plus anciennes tant que le lot est plein : on ne
+    // s'arrête qu'une fois la fin de l'historique (ou la borne de reprise) atteinte.
+    if (games.length < PAGE_SIZE) {
+      reachedEnd = true;
+      keepGoing = false;
+    } else {
+      const nextUntil = Number.isFinite(oldestInPage) ? oldestInPage - 1 : NaN;
+      const reachedResumeLimit = isInitialImport && until !== null && Number.isFinite(nextUntil) && nextUntil >= until;
+      if (!Number.isFinite(nextUntil) || reachedResumeLimit) keepGoing = false;
+      else until = nextUntil;
+    }
+  }
+
+  const b = bucket(key);
+  b.totals = totalsFromGames(b.games);
+  patchAccount(key, {
+    lastSyncedAt: new Date().toISOString(),
+    lastSyncedMs: Math.max(newestSeen + (newestSeen ? 1 : 0), Number(acc.lastSyncedMs || 0)),
+    ...(isInitialImport && reachedEnd ? { historyComplete: true, oldestSyncedMs: oldestSeen || null } : {})
+  });
+  setSyncMessage(key, isInitialImport && !reachedEnd
+    ? `${formatNumber(b.totals.total)} parties · import Lichess en cours (reprise auto)`
+    : `${formatNumber(b.totals.total)} parties · ${processed ? 'synchronisé' : 'déjà à jour'}`, {
+    mode: isInitialImport && !reachedEnd ? 'indeterminate' : 'complete', gamesLoaded: b.totals.total, page, processed
+  });
+  return added;
+}
+async function fetchChessProfileBundle(username, source = 'chesscom') {
+  if (source === 'lichess') return fetchLichessProfile(username);
+  const clean = encodeURIComponent(username);
+  const [profileResponse, statsResponse] = await Promise.all([
+    chessFetch(`player/${clean}`),
+    chessFetch(`player/${clean}/stats`).catch(() => null)
+  ]);
+  if (!profileResponse.ok) {
+    const error = new Error(profileResponse.status === 404 ? 'Compte introuvable.' : `Chess.com a répondu ${profileResponse.status}.`);
+    error.notFound = profileResponse.status === 404;
+    throw error;
+  }
+  const profile = await profileResponse.json();
+  let stats = null;
+  if (statsResponse?.ok) {
+    try { stats = await statsResponse.json(); } catch {}
+  }
+  const fromUrl = String(profile.url || '').split('/').filter(Boolean).pop() || '';
+  const canonical = fromUrl.toLowerCase() === String(profile.username || username).toLowerCase() ? fromUrl : (profile.username || username);
+  const ratings = {
+    rapid: stats?.chess_rapid?.last?.rating || null,
+    blitz: stats?.chess_blitz?.last?.rating || null,
+    bullet: stats?.chess_bullet?.last?.rating || null,
+    daily: stats?.chess_daily?.last?.rating || null
+  };
+  return {
+    source: 'chesscom', username: canonical,
+    avatar: profile.avatar || '',
+    title: profile.title || '',
+    name: profile.name || '',
+    status: profile.status || '',
+    url: profile.url || '',
+    ratings,
+    profileFetchedAt: Date.now()
+  };
+}
+
+async function refreshAllConnectedProfiles() {
+  const entries = ACCOUNT_KEYS.filter(k => state.profile.accounts?.[k]?.username);
+  for (const key of entries) {
+    const acc = state.profile.accounts[key];
+    const stale = (!acc.avatar && acc.source !== 'lichess') || !acc.ratings || (Date.now() - Number(acc.profileFetchedAt || 0) > 15 * 60 * 1000);
+    if (!stale) continue;
+    try {
+      const fresh = await fetchChessProfileBundle(acc.username, acc.source);
+      if (state.profile.accounts?.[key]?.username?.toLowerCase() === fresh.username.toLowerCase()) {
+        patchAccount(key, fresh);
+        renderAll();
+      }
+    } catch {}
+  }
+}
+
+// ---------------- Synchronisation & préchargement complet (10 000+ parties) ----------------
+const syncRuns = {};
+async function fetchChessArchive(archiveUrl, username) {
+  const data = await (await chessFetchUrl(archiveUrl)).json();
+  const rawList = data.games || [];
+  let missingPgnMap = null;
+  // Si des parties n'ont pas de PGN dans le JSON (cas fréquent sur d'anciennes archives ou comptes sanctionnés),
+  // on tente de récupérer le fichier multi-PGN du même mois en complément.
+  if (rawList.some(g => !g.pgn && !g.tcn)) {
+    try {
+      const multiPgn = await (await chessFetchUrl(`${archiveUrl}/pgn`, true)).text();
+      missingPgnMap = new Map();
+      for (const block of multiPgn.split(/\n\n(?=\[Event\s)/)) {
+        const h = pgnHeaders(block);
+        if (h.Link) missingPgnMap.set(h.Link, block);
+        if (h.White && h.Black && h.EndTime) missingPgnMap.set(`${h.White.toLowerCase()}:${h.Black.toLowerCase()}:${h.EndTime}`, block);
+      }
+    } catch {}
+  }
+  return Promise.all(rawList.map(async raw => {
+    if (!raw.pgn && missingPgnMap) {
+      raw.pgn = missingPgnMap.get(raw.url) || missingPgnMap.get(`${(raw.white?.username || '').toLowerCase()}:${(raw.black?.username || '').toLowerCase()}:${raw.end_time || ''}`) || '';
+    }
+    const item = chessGameFromApi(raw, username);
+    item.id = await stableId(raw.uuid || raw.url || `${username}:${raw.end_time || ''}:${item.white}:${item.black}:${item.pgn}`);
+    return item;
+  }));
+}
+
+function patchAccount(key, fields) { return saveProfile({ accounts: { [key]: fields } }); }
+function syncText(key) {
+  const run = syncRuns[key];
+  if (run?.running) return run.message || 'Synchronisation…';
+  const account = state.profile.accounts?.[key];
+  if (state.syncStatus[key]) return state.syncStatus[key];
+  const b = bucket(key);
+  if (account && !b.loaded && !b.games.length) return 'Chargement des parties…';
+  return account ? (b.totals.total ? `${formatNumber(b.totals.total)} partie(s)` : 'Aucune partie trouvée') : '';
+}
+function setSyncMessage(key, message, progress = null) {
+  const run = syncRuns[key] ||= { id: 0, running: false };
+  run.message = message;
+  run.progress = progress;
+  state.syncStatus[key] = message;
+  if (key === state.activeChessAccountKey) paintSyncStatus();
+}
+function paintSyncStatus() {
+  const key = state.activeChessAccountKey;
+  const run = syncRuns[key];
+  const info = $('#chess-account-info');
+  if (info) { const text = activeChessAccount() ? syncText(key) : ''; info.textContent = text; info.classList.toggle('hidden', !text); }
+  const pill = $('#dashboard-chess-state');
+  if (pill) {
+    const running = !!run?.running;
+    pill.textContent = activeChessAccount() ? (running ? 'Préchargement…' : 'Synchronisé') : 'À connecter';
+    pill.classList.toggle('connected', !!activeChessAccount());
+  }
+  document.body.classList.toggle('is-syncing', !!run?.running);
+  const bar = $('#sync-progress-bar');
+  if (bar) { const pr = run?.progress; const pct = pr?.totalArchives ? Math.round(100 * (pr.doneArchives || 0) / pr.totalArchives) : null; bar.classList.toggle('on', !!run?.running); bar.style.setProperty('--p', pct === null ? '35%' : Math.max(6, pct) + '%'); bar.classList.toggle('indeterminate', pct === null); }
+  const topSync = $('#topbar-sync-label');
+  if (topSync) {
+    topSync.innerHTML = run?.running
+      ? `<i></i> ${escapeHTML(run.message || 'Synchronisation…')}`
+      : '<i></i> Temps réel actif';
+  }
+  // Bannières de préchargement (Dashboard & Bibliothèque)
+  const showBanner = !!(run?.running && run.progress);
+  for (const prefix of ['preload-banner', 'library-preload']) {
+    const wrap = prefix === 'preload-banner' ? $('#preload-banner') : $('#library-preload-bar');
+    if (!wrap) continue;
+    wrap.classList.toggle('hidden', !showBanner);
+    if (showBanner) {
+      const indeterminate = run.progress.mode === 'indeterminate';
+      const pct = indeterminate ? null : Math.min(100, Math.round((run.progress.doneArchives / Math.max(1, run.progress.totalArchives)) * 100));
+      const titleEl = prefix === 'preload-banner' ? $('#preload-banner-title') : $('#library-preload-title');
+      const subEl = prefix === 'preload-banner' ? $('#preload-banner-sub') : $('#library-preload-sub');
+      const pctEl = prefix === 'preload-banner' ? $('#preload-banner-pct') : $('#library-preload-pct');
+      const barEl = prefix === 'preload-banner' ? $('#preload-banner-bar') : $('#library-preload-fill');
+      if (titleEl) titleEl.textContent = indeterminate ? `Synchronisation Lichess · ${activeChessAccount()?.username || 'ton profil'}` : `Préchargement complet de ${activeChessAccount()?.username || 'ton profil'}…`;
+      if (subEl) subEl.textContent = indeterminate
+        ? `${formatNumber(run.progress.processed || 0)} parties récupérées · lot ${run.progress.page || 1} · ${formatNumber(run.progress.gamesLoaded ?? bucket(key).totals.total)} parties enregistrées`
+        : `${formatNumber(bucket(key).totals.total)} parties chargées · ${run.progress.doneArchives}/${run.progress.totalArchives} archives`;
+      if (pctEl) pctEl.textContent = indeterminate ? 'IMPORT EN COURS' : `${pct} %`;
+      if (barEl) { barEl.style.width = indeterminate ? '38%' : `${pct}%`; barEl.classList.toggle('is-indeterminate', indeterminate); }
+    }
+  }
+  document.querySelectorAll('[data-sync-status]').forEach(node => { node.textContent = syncText(node.dataset.syncStatus); });
+}
+
+function syncAccount(key, { full = false, quiet = true } = {}) {
+  const account = state.profile.accounts?.[key];
+  if (!account?.username || state.access?.active === false) return Promise.resolve(0);
+  const run = syncRuns[key] ||= { id: 0, running: false };
+  if (run.running) { run.again = true; run.againFull = run.againFull || full; return run.promise; }
+  run.running = true; run.again = false; run.againFull = false;
+  const id = ++run.id; const username = account.username;
+  const alive = () => run.id === id && state.profile.accounts?.[key]?.username === username;
+
+  run.promise = (async () => {
+    let added = 0;
+    try {
+      if (account.source === 'lichess') {
+        setSyncMessage(key, 'Synchronisation Lichess…');
+        added = await syncLichess(key, full);
+        if (!quiet && alive()) toast(added ? `${formatNumber(added)} nouvelle(s) partie(s) importée(s).` : 'Lichess : tout est à jour.');
+        return added;
+      }
+      setSyncMessage(key, 'Connexion à Chess.com · vérification des archives…', { doneArchives: 0, totalArchives: 1 });
+      await ensureLoaded(key);
+      if (!alive()) return 0;
+      const archives = (await (await chessFetch(`player/${encodeURIComponent(username)}/games/archives`)).json()).archives || [];
+      if (!alive()) return 0;
+      const done = new Set(state.profile.accounts?.[key]?.syncedArchives || []);
+      const failedPrev = new Set(state.profile.accounts?.[key]?.lastSyncFailedArchives || []);
+      const recent = new Set(archives.slice(-2));
+      // On ne s'arrête jamais tant que TOUTES les archives ne sont pas traitées :
+      // chaque mois non encore synchronisé (import interrompu, échec réseau, première
+      // connexion) reste dans la file, en plus des deux derniers mois et des échecs.
+      const todo = [...new Set(archives.filter(url => full || !done.has(url) || recent.has(url) || failedPrev.has(url)))].reverse();
+
+      const completed = [], failed = [];
+      let processed = 0;
+      const totalTodo = Math.max(1, todo.length);
+      let aborted = false, lastPatch = 0;
+      const runPass = async (urls, concurrency, label) => {
+        await mapWithConcurrency(urls, concurrency, async url => {
+          if (aborted || !alive()) { aborted = true; return; }
+          try {
+            const games = await fetchChessArchive(url, username);
+            if (!alive()) { aborted = true; return; }
+            completed.push(url);
+            added += await commitGames(key, games);
+          } catch (error) {
+            console.warn('Archive à réessayer :', url, error);
+            failed.push(url);
+          }
+          processed++;
+          setSyncMessage(key, `${label} · ${formatNumber(bucket(key).totals.total)} parties (${Math.min(processed, totalTodo)}/${totalTodo})`, {
+            doneArchives: Math.min(processed, totalTodo), totalArchives: totalTodo
+          });
+          if (Date.now() - lastPatch > 1500) {
+            lastPatch = Date.now();
+            patchAccount(key, { syncedArchives: [...new Set([...done, ...completed])], lastSyncedAt: new Date().toISOString(), lastSyncFailedArchives: [...failed] });
+          }
+        });
+      };
+      setSyncMessage(key, `Préparation · ${todo.length} archive(s) à vérifier`, { doneArchives: 0, totalArchives: totalTodo });
+      await runPass(todo, 12, 'Préchargement…');
+      // Les archives en échec sont retentées automatiquement (3 passes) avant d'être
+      // laissées en attente : la reprise se fait au prochain contrôle ou à l'ouverture.
+      for (let round = 1; round <= 3 && !aborted && alive() && failed.length; round++) {
+        const retry = failed.splice(0);
+        setSyncMessage(key, `Nouvelle tentative (${round}/3) · ${retry.length} archive(s) en attente`, { doneArchives: Math.min(processed, totalTodo), totalArchives: totalTodo });
+        await sleep(1500 * round);
+        if (aborted || !alive()) break;
+        await runPass(retry, 6, 'Reprise des archives…');
+      }
+      if (aborted || !alive()) return added;
+      const synced = new Set([...done, ...completed]);
+      const missing = archives.filter(url => !synced.has(url));
+      const historyComplete = missing.length === 0 && failed.length === 0;
+      patchAccount(key, {
+        syncedArchives: [...synced], lastSyncedAt: new Date().toISOString(),
+        lastSyncFailedArchives: [...failed], historyComplete
+      });
+      const b = bucket(key);
+      b.totals = totalsFromGames(b.games);
+      const totalStr = formatNumber(b.totals.total);
+      setSyncMessage(key, historyComplete
+        ? `${totalStr} parties · historique complet`
+        : `${totalStr} parties · ${missing.length + failed.length} archive(s) en attente · reprise auto`, null);
+      if (!quiet && alive()) toast(added ? `${formatNumber(added)} nouvelle(s) partie(s) importée(s).` : `Historique complet vérifié (${totalStr} parties).`);
+      return added;
+    } catch (error) {
+      console.warn('Synchronisation :', error);
+      if (alive()) setSyncMessage(key, `Synchronisation en pause : ${error.message}`, null);
+      if (!quiet) toast(`Synchronisation : ${error.message}`, 'error');
+      return added;
+    } finally {
+      run.running = false;
+      paintSyncStatus();
+      if (key === state.activeChessAccountKey) renderAccounts();
+      if (run.again && alive()) {
+        const againFull = !!run.againFull;
+        run.again = false; run.againFull = false;
+        void syncAccount(key, { full: againFull, quiet: true });
+      }
+    }
+  })();
+  return run.promise;
+}
+
+// Vérification en direct ultra-légère : ajoute instantanément toute nouvelle partie terminée
+async function checkLiveNewGames(force = false) {
+  const key = state.activeChessAccountKey;
+  const account = activeChessAccount();
+  if (!account?.username || !state.user || state.access?.active === false) return;
+  if (syncRuns[key]?.running) return;
+  if (account.source === 'lichess') {
+    // Reprend l'import complet tant que l'historique Lichess n'est pas entièrement traité.
+    if (account.historyComplete !== true) { void syncAccount(key, { full: true, quiet: true }); return; }
+    if (Date.now() - state.lastLiveCheck > 30000) { state.lastLiveCheck = Date.now(); void syncAccount(key, { full: false, quiet: true }); }
+    return;
+  }
+  const now = Date.now();
+  if (!force && now - state.lastLiveCheck < 10000) return;
+  state.lastLiveCheck = now;
+  try {
+    const archives = (await (await chessFetch(`player/${encodeURIComponent(account.username)}/games/archives`)).json()).archives || [];
+    if (!archives.length) return;
+    const latestUrl = archives.at(-1);
+    const prevKnownArchives = new Set(account.syncedArchives || []);
+    // Import incomplet, mois manquant ou archive en échec : on relance la synchro
+    // qui reprendra exactement là où elle s'était arrêtée.
+    if (account.historyComplete !== true || (account.lastSyncFailedArchives?.length || 0) > 0 || archives.some(u => !prevKnownArchives.has(u))) {
+      void syncAccount(key, { full: false, quiet: true });
+      return;
+    }
+    const latestGames = await fetchChessArchive(latestUrl, account.username);
+    const added = await commitGames(key, latestGames);
+    if (added > 0) {
+      patchAccount(key, { lastSyncedAt: new Date().toISOString() });
+      toast(`${added} nouvelle(s) partie(s) ajoutée(s) automatiquement.`);
+    }
+  } catch {}
+}
+let backgroundHistoryBusy = false;
+// Relance en arrière-plan les profils inactifs dont l'historique n'est pas encore
+// complet (Chess.com ou Lichess), jusqu'à ce que toutes leurs parties soient importées.
+async function resumeIncompleteProfiles() {
+  if (backgroundHistoryBusy) return;
+  const keys = ACCOUNT_KEYS.filter(k => k !== state.activeChessAccountKey
+    && state.profile.accounts?.[k]?.username
+    && state.profile.accounts[k].historyComplete !== true
+    && !syncRuns[k]?.running);
+  if (!keys.length) return;
+  backgroundHistoryBusy = true;
+  try {
+    for (const k of keys) {
+      if (document.visibilityState !== 'visible' || !state.user || state.access?.active === false) break;
+      await syncAccount(k, { full: false, quiet: true }).catch(() => {});
+      await sleep(1200);
+    }
+  } finally {
+    backgroundHistoryBusy = false;
+  }
+}
+function startLiveWatcher() {
+  clearInterval(state.livePollTimer);
+  state.livePollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && state.user && activeChessAccount()) {
+      void checkLiveNewGames();
+      void resumeIncompleteProfiles();
+    }
+  }, 20000);
+}
+
+async function openAccount(key) {
+  await ensureLoaded(key);
+  if (key !== state.activeChessAccountKey) return;
+  const acc = state.profile.accounts?.[key];
+  // L'historique n'est considéré complet que lorsque TOUTES les parties ont été traitées
+  // (Chess.com et Lichess). Sinon on reprend l'import exactement là où il s'était arrêté.
+  const hasAllArchives = acc?.historyComplete === true;
+  void syncAccount(key, { full: !hasAllArchives, quiet: true });
+}
+
+// ---------------- Comptes : ajouter / changer / supprimer ----------------
+function renderAll() {
+  updateUserUI(); renderAccounts(); renderProfileMenu(); renderDashboard(); renderGames(); renderStats(); paintSyncStatus();
+}
+function otherAccountKey(key) { return ACCOUNT_KEYS.find(k => k !== key && state.profile.accounts?.[k]?.username) || null; }
+
+function switchAccount(key) {
+  if (!state.profile.accounts?.[key]?.username || key === state.activeChessAccountKey) return;
+  resetAnalysisView({ goToLibrary: true });
+  state.activeChessAccountKey = key; state.deleteArmed = null; state.tableLimit = TABLE_CHUNK;
+  if (state.user) lsSet(`cr:active:${state.user.uid}`, key);
+  saveProfile({ activeChessAccountKey: key });
+  renderAll();
+  void openAccount(key);
+}
+
+async function addAccount(rawName, submitButton) {
+  if (state.addingProfile) return;
+  const typed = String(rawName || '').trim().replace(/^@/, '');
+  if (!/^[A-Za-z0-9_-]{2,40}$/.test(typed)) return toast('Entre un pseudo valide (lettres, chiffres, _ et -).', 'error');
+  if (!requireAccess()) return;
+  const accounts = chessAccounts();
+  const existingKey = ACCOUNT_KEYS.find(k => accounts[k]?.username?.toLowerCase() === typed.toLowerCase());
+  if (existingKey) { switchAccount(existingKey); hideAddForm(); return toast(`${accounts[existingKey].username} est déjà connecté.`); }
+
+  const used = ACCOUNT_KEYS.filter(k => accounts[k]?.username).length;
+  if (used >= maxProfiles()) {
+    toast(`Limite atteinte : ton offre autorise ${maxProfiles()} profils.`, 'error');
+    showPlans();
+    return;
+  }
+  if (!ACCOUNT_KEYS.some(k => !accounts[k]?.username)) {
+    toast('Tous les emplacements sont occupés. Retire un profil avant d’en ajouter un autre.', 'error');
+    return;
+  }
+
+  state.addingProfile = true;
+  setBusy(submitButton, true, 'Connexion…');
+  try {
+    const bundle = await fetchChessProfileBundle(typed, state.addSource || 'chesscom');
+    const targetKey = ACCOUNT_KEYS.find(k => !chessAccounts()[k]?.username);
+    if (!targetKey) throw new Error('Aucun emplacement libre. Actualise la page puis réessaie.');
+
+    delete state.buckets[targetKey];
+    resetAnalysisView({ goToLibrary: true });
+    saveProfile({
+      activeChessAccountKey: targetKey,
+      accounts: {
+        [targetKey]: {
+          ...bundle,
+          connectedAt: new Date().toISOString(),
+          syncedArchives: [], lastSyncedAt: null, lastSyncFailedArchives: [],
+          historyComplete: false, oldestSyncedMs: null
+        }
+      }
+    });
+    state.activeChessAccountKey = targetKey;
+    state.deleteArmed = null;
+    state.tableLimit = TABLE_CHUNK;
+    if (state.user) lsSet(`cr:active:${state.user.uid}`, targetKey);
+    hideAddForm();
+    renderAll();
+    navigate('dashboard');
+    toast(`Profil ${bundle.username} ajouté. Synchronisation en arrière-plan…`);
+
+    // La suppression d'anciennes archives ne bloque plus l'ajout à l'écran.
+    // On attend uniquement avant la synchronisation pour éviter de réimporter des données supprimées.
+    const cleanup = state.pendingDeletes.get(bundle.username.toLowerCase());
+    if (cleanup) void cleanup.then(() => syncAccount(targetKey, { full: false, quiet: false }));
+    else void syncAccount(targetKey, { full: false, quiet: false });
+  } catch (error) {
+    toast(error.notFound ? `Le compte « ${typed} » n’existe pas sur ${state.addSource === 'lichess' ? 'Lichess' : 'Chess.com'}.` : `Ajout impossible : ${error.message}`, 'error');
+  } finally {
+    state.addingProfile = false;
+    setBusy(submitButton, false);
+  }
+}
+
+const pendingKey = () => `cr:pending-delete:${state.user?.uid}`;
+async function deleteGamesOf(username) {
+  const lower = username.toLowerCase();
+  await deleteLocalGames(lower);
+  for (let guard = 0; guard < 400; guard++) {
+    const snap = await getDocs(query(gamesRef(), where('accountUsername', '==', lower), limit(450)));
+    if (snap.empty) return;
+    const batch = writeBatch(db);
+    snap.docs.forEach(item => batch.delete(item.ref));
+    await batch.commit();
+  }
+}
+function runPendingDelete(username, promiseToWait) {
+  const lower = username.toLowerCase();
+  lsSet(pendingKey(), [...new Set([...(lsGet(pendingKey()) || []), lower])]);
+  const task = (async () => {
+    try {
+      await promiseToWait?.catch(() => {});
+      await deleteGamesOf(lower);
+      lsSet(pendingKey(), (lsGet(pendingKey()) || []).filter(name => name !== lower));
+    } catch (error) {
+      console.warn('Suppression en attente :', error);
+      toastOnce('Certaines archives seront nettoyées à la prochaine ouverture.');
+    }
+  })();
+  state.pendingDeletes.set(lower, task);
+  task.finally(() => { if (state.pendingDeletes.get(lower) === task) state.pendingDeletes.delete(lower); });
+  return task;
+}
+function resumePendingDeletes() {
+  const names = lsGet(pendingKey()) || [];
+  const present = new Set(ACCOUNT_KEYS.map(k => accountUsername(k)));
+  for (const name of names) if (!present.has(name)) runPendingDelete(name);
+}
+async function removeAccount(key) {
+  const account = state.profile.accounts?.[key]; if (!account?.username) return;
+  const username = account.username; const wasActive = key === state.activeChessAccountKey;
+  const run = syncRuns[key]; if (run) run.id++;
+  const next = wasActive ? otherAccountKey(key) : state.activeChessAccountKey;
+  if (wasActive) resetAnalysisView({ goToLibrary: true });
+  delete state.buckets[key]; delete state.syncStatus[key]; state.deleteArmed = null;
+  saveProfile({ accounts: { [key]: null }, activeChessAccountKey: next || 'chesscom' });
+  await flushProfile();
+  state.activeChessAccountKey = next || 'chesscom';
+  if (state.user) lsSet(`cr:active:${state.user.uid}`, state.activeChessAccountKey);
+  renderAll();
+  toast(`Profil ${username} retiré.`);
+  runPendingDelete(username, run?.promise);
+  if (wasActive && next) void openAccount(next);
+}
+
+// ---------------- Interface Netflix des profils ----------------
+let armTimer = null;
+function avatarImgHtml(avatarUrl, alt = '') {
+  const src = avatarUrl || DEFAULT_AVATAR;
+  return `<img src="${escapeHTML(src)}" alt="${escapeHTML(alt)}" loading="lazy" onerror="this.onerror=null;this.src='${DEFAULT_AVATAR}'">`;
+}
+function renderAccounts() {
+  const switcher = $('#chess-profile-switcher'); if (!switcher) return;
+  const entries = ACCOUNT_KEYS.filter(key => state.profile.accounts?.[key]?.username);
+  const cards = entries.map(key => {
+    const account = state.profile.accounts[key];
+    const active = key === state.activeChessAccountKey;
+    const armed = state.deleteArmed === key;
+    const r = account.ratings || {};
+    const ratingPills = [
+      r.rapid ? `<span class="profile-rating-pill" title="Rapide"><i class="fa-solid fa-stopwatch"></i> ${r.rapid}</span>` : '',
+      r.blitz ? `<span class="profile-rating-pill" title="Blitz"><i class="fa-solid fa-bolt"></i> ${r.blitz}</span>` : '',
+      r.bullet ? `<span class="profile-rating-pill" title="Bullet"><i class="fa-solid fa-rocket"></i> ${r.bullet}</span>` : ''
+    ].filter(Boolean).join('');
+    return `
+      <article class="chess-profile-card ${active ? 'active' : ''}">
+        <button type="button" class="chess-profile-select" data-switch-chess-account="${key}" aria-pressed="${active}">
+          <span class="chess-profile-avatar">
+            ${avatarImgHtml(account.avatar, account.username)}
+            <span class="profile-source-badge"><img src="${account.source === 'lichess' ? 'images/lichess.png' : 'images/chesscom-mark.png'}" alt=""></span>
+            ${account.title ? `<span class="profile-title-badge">${escapeHTML(account.title)}</span>` : ''}
+            ${active ? '<span class="profile-active-ring"><i class="fa-solid fa-check"></i></span>' : ''}
+          </span>
+          <span class="profile-card-copy">
+            <strong>${escapeHTML(account.username)}</strong>
+            <small data-sync-status="${key}">${escapeHTML(syncText(key))}</small>
+            ${ratingPills ? `<div class="profile-ratings-row">${ratingPills}</div>` : ''}
+          </span>
+          <span class="profile-card-action">${active ? 'Profil actif' : 'Ouvrir ce profil →'}</span>
+        </button>
+        <div class="chess-profile-foot"><button type="button" class="delete-account ${armed ? 'armed' : ''}" data-delete-account="${key}">${armed ? 'Confirmer le retrait' : 'Retirer ce profil'}</button></div>
+      </article>`;
+  }).join('');
+
+  const canAdd = entries.length < Math.min(ACCOUNT_KEYS.length, maxProfiles());
+  const add = canAdd
+    ? `<button type="button" class="chess-profile-add" id="add-chess-profile"><span><i class="fa-solid fa-plus"></i></span><strong>Ajouter un profil</strong><small>Connexion rapide · synchronisation en arrière-plan</small></button>`
+    : `<button type="button" class="chess-profile-add chess-profile-upgrade" id="add-chess-profile"><span><i class="fa-solid fa-arrow-up"></i></span><strong>Augmenter ma limite</strong><small>${entries.length} profil(s) utilisé(s) · découvrir les offres</small></button>`;
+  switcher.innerHTML = `
+    <div class="profile-shelf-heading">
+      <div><span class="eyebrow">PROFILS</span><strong>Qui analyse aujourd’hui ?</strong></div>
+      <span class="profile-count">${entries.length} / ${maxProfiles()} profils</span>
+    </div>
+    <div class="profile-shelf-grid">${cards}${add}</div>`;
+
+  const connectBanner = $('#connect-banner'); if (connectBanner) connectBanner.classList.toggle('hidden', !!activeChessAccount());
+  const chess = activeChessAccount();
+  $('#dashboard-chess-user').textContent = chess ? (chess.title ? `${chess.title} ${chess.username}` : chess.username) : 'Non connecté';
+  const dashAvatar = $('#dashboard-chess-avatar');
+  if (dashAvatar) dashAvatar.innerHTML = avatarImgHtml(chess?.avatar, chess?.username || '');
+  const dashRatings = $('#dashboard-chess-ratings');
+  if (dashRatings) {
+    if (chess?.ratings && (chess.ratings.rapid || chess.ratings.blitz || chess.ratings.bullet)) {
+      const parts = [];
+      if (chess.ratings.rapid) parts.push(`Rapide ${chess.ratings.rapid}`);
+      if (chess.ratings.blitz) parts.push(`Blitz ${chess.ratings.blitz}`);
+      if (chess.ratings.bullet) parts.push(`Bullet ${chess.ratings.bullet}`);
+      dashRatings.textContent = parts.join(' · ');
+    } else {
+      dashRatings.textContent = chess ? 'Historique complet synchronisé' : 'Ajoute un profil pour commencer';
+    }
+  }
+  const dot = $('#chess-status-dot'); if (dot) dot.classList.toggle('connected', !!chess);
+  paintSyncStatus();
+}
+
+$('#chess-profile-switcher').addEventListener('click', event => {
+  const switchButton = event.target.closest('[data-switch-chess-account]');
+  if (switchButton) { switchAccount(switchButton.dataset.switchChessAccount); return; }
+  const deleteButton = event.target.closest('[data-delete-account]');
+  if (deleteButton) {
+    const key = deleteButton.dataset.deleteAccount;
+    clearTimeout(armTimer);
+    if (state.deleteArmed === key) { removeAccount(key); return; }
+    state.deleteArmed = key; renderAccounts();
+    armTimer = setTimeout(() => { if (state.deleteArmed === key) { state.deleteArmed = null; renderAccounts(); } }, 4000);
+    return;
+  }
+  if (event.target.closest('#add-chess-profile')) showAddForm();
+});
+function showAddForm() {
+  const form = $('#chess-connect-form');
+  if (!form) return;
+  const used = ACCOUNT_KEYS.filter(k => state.profile.accounts?.[k]?.username).length;
+  if (!requireAccess() || used >= maxProfiles()) {
+    if (used >= maxProfiles()) toast(`Limite atteinte : ${maxProfiles()} profil(s) avec ton offre actuelle.`, 'error');
+    showPlans();
+    return;
+  }
+  form.classList.remove('hidden');
+  $('#chess-username').value = '';
+  $('#chess-username').focus();
+  form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function hideAddForm() { $('#chess-connect-form')?.classList.add('hidden'); }
+$('#chess-connect-form').addEventListener('submit', event => { event.preventDefault(); void addAccount($('#chess-username').value, $('#chess-connect-submit')); });
+$('#chess-connect-cancel')?.addEventListener('click', hideAddForm);
+
+function renderProfileMenu() {
+  const menu = $('#profile-menu'); if (!menu) return;
+  const entries = ACCOUNT_KEYS.filter(key => state.profile.accounts?.[key]?.username);
+  menu.innerHTML = entries.map(key => {
+    const account = state.profile.accounts[key]; const active = key === state.activeChessAccountKey;
+    return `<button type="button" role="menuitemradio" aria-checked="${active}" class="profile-menu-item ${active ? 'active' : ''}" data-menu-switch="${key}"><span class="profile-menu-avatar">${avatarImgHtml(account.avatar, account.username)}</span><span class="profile-menu-name">${escapeHTML(account.username)}</span>${active ? '<i class="fa-solid fa-check"></i>' : ''}</button>`;
+  }).join('') + (entries.length < ACCOUNT_KEYS.length ? '<button type="button" class="profile-menu-item add" data-menu-add><span class="profile-menu-avatar"><i class="fa-solid fa-plus"></i></span><span class="profile-menu-name">Ajouter un profil</span></button>' : '');
+}
+function closeProfileMenu() { $('#profile-menu')?.classList.add('hidden'); $('#active-chess-profile')?.setAttribute('aria-expanded', 'false'); }
+$('#active-chess-profile')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (!ACCOUNT_KEYS.some(key => state.profile.accounts?.[key]?.username)) { navigate('accounts'); showAddForm(); return; }
+  const menu = $('#profile-menu'); const open = menu.classList.toggle('hidden') === false;
+  $('#active-chess-profile').setAttribute('aria-expanded', String(open));
+});
+$('#profile-menu')?.addEventListener('click', event => {
+  const item = event.target.closest('[data-menu-switch]');
+  if (item) { switchAccount(item.dataset.menuSwitch); closeProfileMenu(); return; }
+  if (event.target.closest('[data-menu-add]')) { closeProfileMenu(); navigate('accounts'); showAddForm(); }
+});
+document.addEventListener('click', event => { if (!event.target.closest('.profile-menu-wrap')) closeProfileMenu(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeProfileMenu(); });
+
+function updateUserUI() {
+  const name = displayName(state.user); const initial = name.charAt(0).toUpperCase();
+  $('#user-name').textContent = name; $('#user-email').textContent = state.user?.email || 'Compte ChessReview';
+  const chessAvatar = activeChessAccount()?.avatar || '';
+  for (const node of [$('#user-avatar'), $('#top-avatar')]) {
+    if (!node) continue;
+    node.textContent = chessAvatar ? '' : initial;
+    node.style.backgroundImage = chessAvatar ? `url("${chessAvatar.replace(/["'()\\]/g, '')}")` : '';
+    node.classList.toggle('has-photo', !!chessAvatar);
+  }
+  const activeDot = $('#active-chess-profile-dot');
+  if (activeDot) activeDot.innerHTML = avatarImgHtml(chessAvatar, activeChessAccount()?.username || '');
+  const activeProfileButton = $('#active-chess-profile-name');
+  if (activeProfileButton) activeProfileButton.textContent = activeChessAccount()?.username || 'Ajouter un profil';
+  $('#settings-avatar').textContent = chessAvatar ? '' : initial;
+  $('#settings-avatar').style.backgroundImage = chessAvatar ? `url("${chessAvatar.replace(/["'()\\]/g, '')}")` : '';
+  $('#settings-avatar').classList.toggle('has-photo', !!chessAvatar);
+  $('#settings-name').textContent = name; $('#settings-email').textContent = state.user?.email || '—'; $('#hello-name').textContent = name;
+}
+
+// ---------------- Navigation ----------------
+const pageNames = { dashboard: "Vue d'ensemble", accounts: 'Profils', pgn: 'Lecteur PGN', games: 'Bibliothèque', analysis: 'Analyse', stats: 'Statistiques', settings: 'Paramètres', admin: 'Administration' };
+function navigate(page) {
+  if (!pageNames[page]) return;
+  $$('.page').forEach(el => el.classList.toggle('active', el.id === `page-${page}`));
+  $$('.nav-item[data-page]').forEach(el => el.classList.toggle('active', el.dataset.page === page));
+  $('#topbar-page').textContent = pageNames[page];
+  $('#sidebar').classList.remove('open');
+  if (page === 'games') renderGames();
+  if (page === 'stats') renderStats();
+}
+document.addEventListener('click', (event) => {
+  const pageTarget = event.target.closest('[data-page]');
+  if (pageTarget) { navigate(pageTarget.dataset.page); }
+});
+// ---------------- Navigation : tiroir mobile accessible ----------------
+// Fond assombri, fermeture par Escape / clic extérieur / choix d'une page, scroll de la page verrouillé,
+// contenu principal inerte pendant que le tiroir est ouvert (focus piégé dans le menu).
+const navDrawer = (() => {
+  const sidebar = $('#sidebar'), menuBtn = $('#mobile-menu'), main = $('.main-area');
+  const backdrop = document.createElement('div');
+  backdrop.className = 'sidebar-backdrop'; backdrop.setAttribute('aria-hidden', 'true');
+  document.body.append(backdrop);
+  const mq = window.matchMedia('(max-width: 760px)');
+  menuBtn.setAttribute('aria-controls', 'sidebar'); menuBtn.setAttribute('aria-expanded', 'false');
+  // Libellés au survol pour le rail d'icônes (tablette) et le menu replié (bureau).
+  sidebar.querySelectorAll('.nav-item, .source-nav').forEach(el => { if (!el.title) el.title = el.textContent.replace(/\s+/g, ' ').trim().replace(/\s*\d+$/, ''); });
+  function set(open, { restoreFocus = false } = {}) {
+    const mobile = mq.matches; open = !!open && mobile;
+    sidebar.classList.toggle('open', open);
+    document.body.classList.toggle('nav-open', open);
+    menuBtn.setAttribute('aria-expanded', String(open));
+    menuBtn.setAttribute('aria-label', open ? 'Fermer le menu' : 'Ouvrir le menu');
+    sidebar.toggleAttribute('inert', mobile && !open);
+    main?.toggleAttribute('inert', open);
+    if (open) sidebar.querySelector('.nav-item.active, .nav-item')?.focus({ preventScroll: true });
+    else if (restoreFocus) menuBtn.focus({ preventScroll: true });
+  }
+  menuBtn.addEventListener('click', () => set(!sidebar.classList.contains('open')));
+  backdrop.addEventListener('click', () => set(false, { restoreFocus: true }));
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && sidebar.classList.contains('open')) set(false, { restoreFocus: true }); });
+  sidebar.addEventListener('click', event => { if (event.target.closest('[data-page], #logout-button')) set(false); });
+  (mq.addEventListener ? mq.addEventListener('change', () => set(false)) : mq.addListener(() => set(false)));
+  set(false);
+  return { close: () => set(false), isOpen: () => sidebar.classList.contains('open') };
+})();
+$('#sidebar-collapse').addEventListener('click', () => {
+  document.body.classList.toggle('sidebar-collapsed');
+  const collapsed = document.body.classList.contains('sidebar-collapsed');
+  $('#sidebar-collapse').setAttribute('aria-label', collapsed ? 'Agrandir le menu' : 'Réduire le menu');
+  $('#sidebar-collapse').title = collapsed ? 'Agrandir le menu' : 'Réduire le menu';
+});
+$('#theme-toggle').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applySettings(); saveSettings(false); });
+
+// ---------------- Tableau de bord / Bibliothèque / Statistiques ----------------
+function summary() {
+  const games = state.games;
+  const t = state.gameTotals || totalsFromGames(games);
+  const finished = t.wins + t.losses + t.draws;
+  return {
+    total: t.total, wins: t.wins, losses: t.losses, draws: t.draws,
+    finished, rate: finished ? Math.round(t.wins / finished * 100) : 0, analysed: t.analysed
+  };
+}
+
+// Hydratation douce des photos d'adversaires Chess.com visibles
+let avatarQueueBusy = false;
+async function hydrateVisibleAvatars(usernames) {
+  if (avatarQueueBusy) return;
+  const missing = [...new Set(usernames.map(u => String(u || '').trim()).filter(u => u && u !== 'Blancs' && u !== 'Noirs' && !state.opponentAvatars.has(u.toLowerCase())))].slice(0, 8);
+  if (!missing.length) return;
+  avatarQueueBusy = true;
+  try {
+    let updated = false;
+    for (const u of missing) {
+      const lower = u.toLowerCase();
+      state.opponentAvatars.set(lower, '');
+      try {
+        const p = await (await chessFetch(`player/${encodeURIComponent(u)}`, 1)).json();
+        if (p?.avatar) { state.opponentAvatars.set(lower, p.avatar); updated = true; }
+      } catch {}
+    }
+    if (updated) { renderDashboard(); if ($('#page-games')?.classList.contains('active')) renderGames(); }
+  } finally { avatarQueueBusy = false; }
+}
+
+function renderDashboard() {
+  const s = summary();
+  $('#metric-games').textContent = formatNumber(s.total);
+  $('#metric-wins').textContent = formatNumber(s.wins);
+  $('#metric-draws').textContent = formatNumber(s.draws);
+  $('#metric-analysed').textContent = formatNumber(s.analysed);
+  $('#metric-win-rate').textContent = `${s.rate} % de victoires`;
+  const ready = !!state.sessionReady && (bucket().games.length > 0 || !activeChessAccount() || (bucket().loaded && !syncRuns[state.activeChessAccountKey]?.running && !!state.syncStatus[state.activeChessAccountKey]));
+  if (!ready) ['#metric-games', '#metric-wins', '#metric-draws', '#metric-analysed', '#games-count'].forEach(id => { const el = $(id); if (el) el.textContent = '…'; });
+  $('#games-count').textContent = ready ? formatNumber(s.total) : '…';
+
+  const ordered = state.games.slice(0, 6);
+  const username = (activeChessAccount()?.username || '').toLowerCase();
+  const toHydrate = [];
+  const rows = ordered.length ? `<div class="recent-list">${ordered.map((g, index) => {
+    const white = g.white || 'Blancs'; const black = g.black || 'Noirs';
+    const isWhite = white.toLowerCase() === username;
+    const opponent = isWhite ? black : white;
+    const result = g.playerResult || 'unknown';
+    const cachedAv = state.opponentAvatars.get(opponent.toLowerCase());
+    const opponentAvatar = (isWhite ? g.blackAvatar : g.whiteAvatar) || cachedAv || '';
+    if (!opponentAvatar) toHydrate.push(opponent);
+    const cadence = formatTimeControl(g.timeControl);
+    return `<button class="recent-row" data-open-game="${escapeHTML(g.id)}">
+      <span class="recent-index">${String(index + 1).padStart(2, '0')}</span>
+      <span class="recent-avatar">${avatarImgHtml(opponentAvatar, opponent)}</span>
+      <span class="recent-opponent">
+        <strong>contre ${escapeHTML(opponent)}${g.fairPlay ? '<span class="fairplay-chip">Fair-Play</span>' : ''}</strong>
+        <small>${escapeHTML(displayOpening(g) || 'Partie classée')} <i>·</i> ${escapeHTML(cadence)} <i>·</i> ${safeDate(g.date)}</small>
+      </span>
+      <span class="recent-result ${escapeHTML(result)}">${resultLabel(result)}</span>
+      <span class="recent-open" aria-hidden="true"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
+    </button>`;
+  }).join('')}</div>` : `<div class="recent-empty"><span class="recent-empty-mark"><img src="${DEFAULT_AVATAR}" alt="" style="width:100%;height:100%;border-radius:50%"></span><div><strong>Aucune partie pour le moment</strong><p>Connecte ton profil Chess.com pour charger automatiquement toutes tes parties.</p></div><button class="button button-outline" data-page="accounts">Connecter un profil</button></div>`;
+  $('#recent-games').className = 'recent-games';
+  $('#recent-games').innerHTML = rows;
+  if (toHydrate.length) void hydrateVisibleAvatars(toHydrate);
+}
+
+function getFilteredGames() {
+  const search = ($('#game-search')?.value || '').trim().toLowerCase();
+  const result = $('#result-filter')?.value || 'all';
+  const cadence = $('#cadence-filter')?.value || 'all';
+  return state.games.filter(g => {
+    if (result !== 'all' && g.playerResult !== result) return false;
+    if (cadence !== 'all' && timeCategory(g.timeControl) !== cadence) return false;
+    if (!search) return true;
+    const text = `${g.white} ${g.black} ${displayOpening(g)} ${formatTimeControl(g.timeControl)}`.toLowerCase();
+    return text.includes(search);
+  });
+}
+
+function renderGames() {
+  const body = $('#games-table-body'); if (!body) return;
+  const filtered = getFilteredGames();
+  const totalAll = state.games.length;
+  const visible = filtered.slice(0, state.tableLimit);
+
+  const summaryStrip = $('#library-count-summary');
+  if (summaryStrip) {
+    summaryStrip.textContent = filtered.length === totalAll
+      ? `${formatNumber(totalAll)} partie(s) au total · affichage de ${formatNumber(visible.length)}`
+      : `${formatNumber(filtered.length)} résultat(s) sur ${formatNumber(totalAll)} parties · affichage de ${formatNumber(visible.length)}`;
+  }
+
+  const moreButton = $('#load-more-games');
+  if (moreButton) {
+    const remaining = filtered.length - visible.length;
+    moreButton.hidden = remaining <= 0;
+    if (remaining > 0) moreButton.textContent = `Afficher ${Math.min(200, remaining)} parties suivantes (${formatNumber(remaining)} restantes)`;
+  }
+
+  if (!visible.length) {
+    body.innerHTML = '<tr><td colspan="6" class="table-empty">Aucune partie trouvée dans cette sélection.</td></tr>';
+    return;
+  }
+
+  const username = (activeChessAccount()?.username || '').toLowerCase();
+  const toHydrate = [];
+  body.innerHTML = visible.map(g => {
+    const isWhite = (g.white || '').toLowerCase() === username;
+    const opponent = isWhite ? g.black : g.white;
+    const cachedAv = state.opponentAvatars.get((opponent || '').toLowerCase());
+    const opponentAvatar = (isWhite ? g.blackAvatar : g.whiteAvatar) || cachedAv || '';
+    if (!opponentAvatar) toHydrate.push(opponent);
+    const cat = timeCategory(g.timeControl);
+    const catLabel = timeCategoryLabel(cat);
+    const cadenceTxt = formatTimeControl(g.timeControl);
+    return `<tr>
+      <td><div class="opponent-cell"><span class="opponent-avatar">${avatarImgHtml(opponentAvatar, opponent)}</span><span><strong>${escapeHTML(opponent || 'Adversaire')}${g.fairPlay ? '<span class="fairplay-chip">Fair-Play</span>' : ''}</strong><small>${escapeHTML(displayOpening(g) || 'Ouverture inconnue')}</small></span></div></td>
+      <td><span class="result-tag ${escapeHTML(g.playerResult || 'unknown')}">${resultLabel(g.playerResult)}</span></td>
+      <td><span class="cadence-cell">${catLabel ? `<span class="cadence-tag ${cat}">${catLabel}</span>` : ''}${escapeHTML(cadenceTxt)}</span></td>
+      <td>${safeDate(g.date)}</td>
+      <td>${g.reviewed ? '<span class="connection-pill connected">Bilan prêt</span>' : '<span class="connection-pill">À analyser</span>'}</td>
+      <td><div class="game-row-actions"><button class="row-action" data-open-game="${escapeHTML(g.id)}" ${g.reviewable === false ? 'disabled title="Archive sans coups enregistrés"' : ''}>${g.reviewable === false ? 'Archive seule' : 'Ouvrir →'}</button>${g.pgn ? `<button class="row-video-action" data-video-game="${escapeHTML(g.id)}" title="Exporter cette partie en MP4 — Premium"><i class="fa-solid fa-film"></i> MP4</button>` : ''}</div></td>
+    </tr>`;
+  }).join('');
+  if (toHydrate.length) void hydrateVisibleAvatars(toHydrate);
+}
+
+$('#load-more-games')?.addEventListener('click', () => { state.tableLimit += 200; renderGames(); });
+$('#game-search')?.addEventListener('input', () => { state.tableLimit = TABLE_CHUNK; renderGames(); });
+$('#result-filter')?.addEventListener('change', () => { state.tableLimit = TABLE_CHUNK; renderGames(); });
+$('#cadence-filter')?.addEventListener('change', () => { state.tableLimit = TABLE_CHUNK; renderGames(); });
+
+$('#sync-library')?.addEventListener('click', async event => {
+  if (!activeChessAccount()) return navigate('accounts');
+  const button = event.currentTarget;
+  setBusy(button, true, 'Actualisation…');
+  try { await syncAccount(state.activeChessAccountKey, { full: true, quiet: false }); }
+  finally { setBusy(button, false); }
+});
+
+document.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-open-game]');
+  if (target) openGame(target.dataset.openGame);
+});
+
+function renderStats() {
+  const s = summary();
+  $('#stats-total').textContent = formatNumber(s.total);
+  $('#stats-rate').textContent = `${s.rate} %`;
+  $('#stats-wins').textContent = formatNumber(s.wins);
+  $('#stats-losses').textContent = formatNumber(s.losses);
+
+  const results = [{ label: 'Victoires', value: s.wins, cls: 'win' }, { label: 'Nulles', value: s.draws, cls: 'draw' }, { label: 'Défaites', value: s.losses, cls: 'loss' }];
+  const chart = $('#results-chart');
+  if (!s.finished) chart.innerHTML = '<div class="chart-empty">Synchronise des parties pour afficher tes statistiques.</div>';
+  else chart.innerHTML = results.map(r => `<div class="bar-column"><strong>${formatNumber(r.value)}</strong><i style="height:${Math.max(4, r.value / s.finished * 100)}%;${r.cls === 'draw' ? 'background:#9aa398' : r.cls === 'loss' ? 'background:var(--red)' : ''}"></i><small>${r.label}</small></div>`).join('');
+
+  const byCat = { bullet: 0, blitz: 0, rapid: 0, daily: 0 };
+  for (const g of state.games) {
+    const c = timeCategory(g.timeControl);
+    if (c in byCat) byCat[c]++;
+  }
+  const maxCat = Math.max(1, s.total);
+  $('#sources-chart').innerHTML = s.total
+    ? [
+        { name: 'Rapide', count: byCat.rapid },
+        { name: 'Blitz', count: byCat.blitz },
+        { name: 'Bullet', count: byCat.bullet },
+        { name: 'Différé', count: byCat.daily }
+      ].map(row => `<div class="source-line"><div><strong>${row.name}</strong><span>${formatNumber(row.count)} partie(s)</span></div><div class="source-track"><i style="width:${Math.round(row.count / maxCat * 100)}%"></i></div></div>`).join('')
+    : '<div class="chart-empty">Connecte un profil pour voir la répartition par cadence.</div>';
+}
+
+// ---------------- Sons officiels d'échecs ----------------
+const CHESSCOM_SOUND_BASE = 'https://images.chesscomfiles.com/chess-themes/sounds/_MP3_/default/';
+const chessComSounds = {
+  move: 'move-self.mp3', capture: 'capture.mp3', check: 'move-check.mp3',
+  castle: 'castle.mp3', promote: 'promote.mp3', end: 'game-end.mp3'
+};
+const soundPlayers = new Map();
+function soundForMove(move) {
+  if (move?.promotion) return 'promote';
+  if (move?.san?.includes('+') || move?.san?.includes('#')) return 'check';
+  if (move?.captured) return 'capture';
+  if (move?.san?.includes('O-O')) return 'castle';
+  return 'move';
+}
+function playMoveSound(kind = 'move') {
+  const file = chessComSounds[kind] || chessComSounds.move;
+  try {
+    let audio = soundPlayers.get(file);
+    if (!audio) {
+      audio = new Audio(new URL(file, CHESSCOM_SOUND_BASE).href);
+      audio.preload = 'auto'; audio.volume = 0.48;
+      soundPlayers.set(file, audio);
+    }
+    audio.currentTime = 0;
+    const playback = audio.play();
+    if (playback?.catch) playback.catch(() => {});
+  } catch {}
+}
+
+// ---------------- Classification & Précision des coups ----------------
+const WIN_K = 0.00368208;
+const MATE_CP = 100000;
+const CLASSES = {
+  brilliant:  { label: 'Brillant',    symbol: '!!', color: '#1baaa6', hl: 'rgba(27,170,166,.62)',  text: 'est un coup brillant',        why: 'Un sacrifice judicieux : c’est le meilleur choix et la position n’était pas déjà gagnée sans lui.' },
+  great:      { label: 'Très bon',    symbol: '!',  color: '#5c8bb0', hl: 'rgba(92,139,176,.62)',  text: 'est un très bon coup',        why: 'Un coup décisif : c’était la seule bonne option dans cette position.' },
+  best:       { label: 'Meilleur',    symbol: '★',  color: '#81b64c', hl: 'rgba(129,182,76,.58)',  text: 'est le meilleur coup',        why: 'C’est le choix optimal recommandé dans cette position.' },
+  excellent:  { label: 'Excellent',   symbol: '',   color: '#81b64c', hl: 'rgba(129,182,76,.5)',   text: 'est un excellent coup',       why: 'Presque aussi fort que le meilleur coup : tes chances restent intactes.' },
+  good:       { label: 'Bon',         symbol: '',   color: '#a3b87a', hl: 'rgba(163,184,122,.5)',  text: 'est un bon coup',             why: 'Un coup solide, même s’il existait une nuance un peu plus forte.' },
+  book:       { label: 'Théorie',     symbol: '',   color: '#a88865', hl: 'rgba(168,136,101,.55)', text: 'est un coup théorique',       why: 'Un coup reconnu de la théorie d’ouverture.' },
+  inaccuracy: { label: 'Imprécision', symbol: '?!', color: '#f7c631', hl: 'rgba(247,198,49,.6)',   text: 'est une imprécision',         why: 'Un coup imprécis qui cède une petite partie de ton avantage.' },
+  mistake:    { label: 'Erreur',      symbol: '?',  color: '#ffa459', hl: 'rgba(255,164,89,.6)',   text: 'est une erreur',              why: 'Un coup qui affaiblit immédiatement ta position.' },
+  miss:       { label: 'Raté',        symbol: '✕',  color: '#ff7769', hl: 'rgba(255,119,105,.6)',  text: 'est une occasion manquée',    why: 'Tu as manqué l’occasion de punir une erreur adverse.' },
+  blunder:    { label: 'Gaffe',       symbol: '??', color: '#fa412d', hl: 'rgba(250,65,45,.62)',   text: 'est une gaffe',               why: 'Une faute grave qui concède du matériel ou la partie.' },
+  forced:     { label: 'Forcé',       symbol: '',   color: '#8b968b', hl: 'rgba(139,150,139,.45)', text: 'est un coup forcé',           why: 'C’était le seul coup autorisé dans cette position.' }
+};
+// Ordre d'affichage du bilan : les coups brillants sont affichés tout en bas du tableau.
+const CLASS_ORDER = ['great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+const CLASS_LAST = 'brilliant';
+const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+function winChance(cp) {
+  if (cp >= 90000) return 1;
+  if (cp <= -90000) return 0;
+  return 1 / (1 + Math.exp(-WIN_K * Math.max(-1000, Math.min(1000, cp))));
+}
+function moveAccuracy(winBefore, winAfter) {
+  const raw = 103.1668 * Math.exp(-0.04354 * (winBefore * 100 - winAfter * 100)) - 3.1669;
+  return Math.max(0, Math.min(100, raw));
+}
+function materialDiff(chess, color) {
+  let mine = 0, theirs = 0;
+  for (const row of chess.board()) for (const square of row) if (square) { if (square.color === color) mine += PIECE_VALUE[square.type]; else theirs += PIECE_VALUE[square.type]; }
+  return mine - theirs;
+}
+function captureSearch(chess, depth, alpha, beta) {
+  const stand = materialDiff(chess, chess.turn());
+  if (depth === 0) return stand;
+  if (stand >= beta) return stand;
+  if (stand > alpha) alpha = stand;
+  const captures = chess.moves({ verbose: true }).filter(move => move.captured)
+    .sort((a, b) => PIECE_VALUE[b.captured] - PIECE_VALUE[a.captured] || PIECE_VALUE[a.piece] - PIECE_VALUE[b.piece]);
+  for (const move of captures) {
+    chess.move(move);
+    const score = -captureSearch(chess, depth - 1, -beta, -alpha);
+    chess.undo();
+    if (score >= beta) return score;
+    if (score > alpha) alpha = score;
+  }
+  return alpha;
+}
+function isPieceSacrifice(fenBefore, san) {
+  try {
+    const chess = new Chess(fenBefore); const mover = chess.turn();
+    const before = materialDiff(chess, mover);
+    if (!chess.move(san) || chess.isGameOver()) return false;
+    const after = -captureSearch(chess, 4, -100, 100);
+    return after - before <= -2;
+  } catch { return false; }
+}
+function parseInfoLine(line) {
+  if (!line.startsWith('info ') || !line.includes(' pv ') || /\b(upperbound|lowerbound)\b/.test(line)) return null;
+  const score = line.match(/\bscore (cp|mate) (-?\d+)/); if (!score) return null;
+  const value = Number(score[2]);
+  const pv = line.split(' pv ')[1].trim();
+  return {
+    depth: Number(line.match(/\bdepth (\d+)/)?.[1] || 0), multipv: Number(line.match(/\bmultipv (\d+)/)?.[1] || 1),
+    score: score[1] === 'cp' ? value : Math.sign(value) * (MATE_CP - Math.abs(value)), mate: score[1] === 'mate' ? value : null,
+    move: pv.split(/\s+/)[0], pv
+  };
+}
+function uciToSan(fen, uci) {
+  if (!uci || uci.length < 4) return '';
+  try { const position = new Chess(fen); const move = { from: uci.slice(0, 2), to: uci.slice(2, 4) }; if (uci[4]) move.promotion = uci[4]; return position.move(move)?.san || uci; } catch { return uci; }
+}
+const whitePov = (result, fen) => (fen.split(' ')[1] === 'w' ? result.score : -result.score);
+const round = (value, digits) => { const f = 10 ** digits; return Math.round(value * f) / f; };
+
+function evaluateMove({ index, san, uci, fenBefore, fenAfter, before, after, legalCount, played, prevMove, prevLoss = 0, bookPly = 0 }) {
+  const top = before.lines[0] || { move: null, score: before.score };
+  const second = before.lines[1] || null;
+  const bestScore = top.score;
+  const isTop = !!top.move && uci === top.move;
+  let moverAfter;
+  if (isTop) moverAfter = bestScore;
+  else if (second && uci === second.move) moverAfter = second.score;
+  else moverAfter = -after.score;
+  const wpBest = winChance(bestScore), wpAfter = winChance(moverAfter);
+  const loss = Math.max(0, wpBest - wpAfter);
+  const isSecondBest = !isTop && !!second && uci === second.move && loss <= 0.004;
+  const alt = isTop ? second : top;
+  const altWin = alt ? winChance(alt.score) : null;
+
+  let key;
+  if (index < bookPly) key = 'book';
+  else if (legalCount === 1) key = 'forced';
+  else if (isTop || isSecondBest) key = 'best';
+  else if (loss <= 0.02) key = 'excellent';
+  else if (loss <= 0.05) key = 'good';
+  else if (loss <= 0.10) key = 'inaccuracy';
+  else if (loss <= 0.20) key = 'mistake';
+  else key = 'blunder';
+
+  if (key === 'best' || key === 'excellent') {
+    const alreadyWinning = altWin !== null && altWin >= 0.80;
+    if (wpAfter >= 0.42 && wpBest < 0.92 && !alreadyWinning && isPieceSacrifice(fenBefore, san)) key = 'brilliant';
+    else if (key === 'best' && altWin !== null && wpBest - altWin >= 0.20 && wpBest > 0.10 && wpBest < 0.93 && !(prevMove?.captured && played && prevMove.to === played.to)) key = 'great';
+  }
+  if ((key === 'inaccuracy' || key === 'mistake') && prevLoss >= 0.10 && wpBest >= 0.65 && wpAfter < 0.62) key = 'miss';
+
+  const moverIsWhite = fenBefore.split(' ')[1] === 'w';
+  const ew = moverIsWhite ? -after.score : after.score;
+  const afterMate = after.lines?.[0]?.mate ?? null;
+  return {
+    san, cls: key, loss: round(loss, 4), acc: round(moveAccuracy(wpBest, wpAfter), 1), wb: round(wpBest, 4), wa: round(wpAfter, 4),
+    bestUci: top.move || '', bestSan: uciToSan(fenBefore, top.move), ew: Math.round(ew), mate: afterMate === null ? null : (moverIsWhite ? -afterMate : afterMate)
+  };
+}
+
+function computeAccuracy(items, series, startColor = 'w') {
+  const n = items.length; if (!n) return { w: null, b: null };
+  const windowSize = Math.max(2, Math.min(8, Math.floor(n / 10)));
+  const bySide = { w: { acc: [], weight: [] }, b: { acc: [], weight: [] } };
+  const mean = list => list.reduce((a, b) => a + b, 0) / (list.length || 1);
+  for (let j = 0; j < n; j++) {
+    const start = Math.max(0, j - (windowSize - 2));
+    const slice = series.slice(start, start + windowSize);
+    const avg = mean(slice); const deviation = Math.sqrt(mean(slice.map(v => (v - avg) ** 2)));
+    const side = (startColor === 'w') === (j % 2 === 0) ? 'w' : 'b';
+    bySide[side].acc.push(items[j].acc); bySide[side].weight.push(Math.max(0.5, Math.min(12, deviation)));
+  }
+  const finish = ({ acc, weight }) => {
+    if (!acc.length) return null;
+    const weighted = acc.reduce((sum, a, i) => sum + a * weight[i], 0) / weight.reduce((a, b) => a + b, 0);
+    const harmonic = acc.length / acc.reduce((sum, a) => sum + 1 / Math.max(a, 0.1), 0);
+    return round((weighted + harmonic) / 2, 1);
+  };
+  return { w: finish(bySide.w), b: finish(bySide.b) };
+}
+function classCounts(items, startColor = 'w') {
+  const blank = () => Object.fromEntries(Object.keys(CLASSES).map(key => [key, 0]));
+  const counts = { w: blank(), b: blank() };
+  items.forEach((item, index) => { if (item?.cls) counts[(startColor === 'w') === (index % 2 === 0) ? 'w' : 'b'][item.cls]++; });
+  return counts;
+}
+function buildSeries(items, startEw) {
+  const series = [winChance(startEw ?? 0) * 100];
+  for (const item of items) { if (!item) break; series.push(winChance(item.ew) * 100); }
+  return series;
+}
+function formatEval(ew, mate) {
+  if (mate !== null && mate !== undefined) return `${mate < 0 ? '-' : ''}#${Math.abs(mate)}`;
+  if (ew === null || ew === undefined) return '—';
+  if (Math.abs(ew) >= 90000) return ew > 0 ? '1-0' : '0-1';
+  const value = (ew / 100).toFixed(1); return `${ew > 0 ? '+' : ''}${value}`;
+}
+
+// ---------------- Moteur d'analyse interne ----------------
+class AnalysisCancelled extends Error {}
+class UciEngine {
+  constructor(worker, label) { this.worker = worker; this.label = label; this.busy = false; this.aborted = false; this.onLine = null; worker.onmessage = event => { if (typeof event.data === 'string') this.onLine?.(event.data); }; }
+  send(command) { this.worker.postMessage(command); }
+  abort() { this.aborted = true; this.send('stop'); }
+  search(fen, depth, moveTime) {
+    return new Promise((resolve, reject) => {
+      const lines = new Map(); let settled = false; this.aborted = false;
+      const finish = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); this.onLine = null; fn(value); };
+      const timer = setTimeout(() => { this.send('stop'); setTimeout(() => finish(reject, new Error('Délai d’analyse dépassé.')), 3000); }, moveTime + 12000);
+      this.onLine = line => {
+        if (line.startsWith('info ')) { const info = parseInfoLine(line); if (info && info.depth >= (lines.get(info.multipv)?.depth || 0)) lines.set(info.multipv, info); return; }
+        if (line.startsWith('bestmove')) {
+          const ordered = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, value]) => value);
+          if (!ordered.length) return finish(reject, new Error('Aucune évaluation disponible.'));
+          finish(resolve, { lines: ordered.map(l => ({ move: l.move, score: l.score, mate: l.mate })), score: ordered[0].score, depth: ordered[0].depth, aborted: this.aborted });
+        }
+      };
+      this.send(`position fen ${fen}`);
+      this.send(`go depth ${depth} movetime ${moveTime}`);
+    });
+  }
+}
+const SF16 = 'vendor/stockfish16/stockfish-nnue-16-single.js';
+// Stockfish 18 Lite est prioritaire (version locale de la génération utilisée par Chess.com) ;
+// les moteurs 19 Lite et 16 NNUE restent disponibles en secours si le CDN est indisponible.
+const ENGINE_CANDIDATES = [
+  { label: 'Stockfish 18 Lite', kind: 'blob', js: 'https://cdn.jsdelivr.net/npm/stockfish@18.0.8/bin/stockfish-18-lite-single.js', wasm: 'https://cdn.jsdelivr.net/npm/stockfish@18.0.8/bin/stockfish-18-lite-single.wasm', pool: true, maxPool: 4, initTimeout: 30000, hash: 16 },
+  { label: 'Stockfish 19 Lite (local secours rapide)', kind: 'local', js: 'vendor/stockfish/stockfish-19-lite-single.js', pool: true, maxPool: 4, initTimeout: 20000, hash: 16, fallback: true },
+  { label: 'Stockfish 16 NNUE', kind: 'local', js: SF16, pool: true, nnue: true, maxPool: 3, initTimeout: 120000, hash: 32, fallback: true },
+  { label: 'Stockfish 19 Lite (cloud)', kind: 'blob', js: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/stockfish-19-lite-single.js', wasm: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/stockfish-19-lite-single.wasm', pool: true, maxPool: 4, initTimeout: 30000, hash: 16, fallback: true },
+  { label: 'Stockfish 19 (ASM)', kind: 'blob', js: 'https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/stockfish-19-asm.js', pool: false, initTimeout: 30000, hash: 16, fallback: true },
+  { label: 'Stockfish 10 (secours)', kind: 'legacy', js: 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js', pool: false, initTimeout: 30000, hash: 16, fallback: true }
+];
+async function spawnEngine(candidate) {
+  let worker, blobUrl = null;
+  if (candidate.kind === 'local') worker = new Worker(new URL(candidate.js, document.baseURI));
+  else if (candidate.kind === 'legacy') {
+    const response = await fetch(candidate.js, { cache: 'force-cache' }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    blobUrl = URL.createObjectURL(new Blob([await response.text()], { type: 'text/javascript' })); worker = new Worker(blobUrl);
+  } else {
+    blobUrl = URL.createObjectURL(new Blob([`importScripts(${JSON.stringify(candidate.js)});`], { type: 'text/javascript' }));
+    worker = new Worker(candidate.wasm ? `${blobUrl}#${encodeURIComponent(candidate.wasm)}` : blobUrl);
+  }
+  const engine = new UciEngine(worker, candidate.label);
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('initialisation trop longue')), candidate.initTimeout || 15000);
+      worker.onerror = event => { clearTimeout(timer); reject(new Error(event.message || 'erreur interne')); };
+      let nnueOn = false, warmed = false;
+      engine.onLine = line => {
+        if (line.includes('uciok')) {
+          if (candidate.nnue) engine.send('setoption name Use NNUE value true');
+          engine.send('setoption name MultiPV value 2'); engine.send(`setoption name Hash value ${candidate.hash || 16}`); engine.send('isready');
+        } else if (line.includes('readyok') && !warmed) {
+          // Stockfish 16 ne lit son réseau NNUE qu'à la première recherche : on la lance ici (profondeur 1)
+          // pour que le réseau soit chargé et vérifié avant la première vraie analyse.
+          if (candidate.nnue) { warmed = true; engine.send('position startpos'); engine.send('go depth 1'); }
+          else { clearTimeout(timer); engine.onLine = null; resolve(); }
+        } else if (candidate.nnue && /NNUE evaluation enabled/i.test(line)) nnueOn = true;
+        else if (candidate.nnue && /classical evaluation enabled|network file was not loaded|not loaded successfully/i.test(line)) nnueOn = false;
+        else if (candidate.nnue && line.startsWith('bestmove')) {
+          clearTimeout(timer); engine.onLine = null;
+          if (nnueOn) { engine.send('ucinewgame'); resolve(); } else reject(new Error('réseau NNUE non chargé'));
+        }
+      };
+      engine.send('uci');
+    });
+  } catch (error) { try { worker.terminate(); } catch {} if (blobUrl) URL.revokeObjectURL(blobUrl); throw error; }
+  worker.onerror = null;
+  return engine;
+}
+function poolTarget(candidate) { return candidate.pool ? Math.max(1, Math.min(candidate.maxPool || 4, (navigator.hardwareConcurrency || 2) - 1)) : 1; }
+function releaseEngine(engine) {
+  const pool = state.pool; engine.busy = false;
+  const next = pool.waiters.shift(); if (next) { engine.busy = true; next(engine); }
+}
+function acquireEngine() {
+  const pool = state.pool; const free = pool.engines.find(engine => !engine.busy);
+  if (free) { free.busy = true; return Promise.resolve(free); }
+  return new Promise(resolve => pool.waiters.push(resolve));
+}
+function ensureEngine() {
+  if (state.pool?.engines.length) return Promise.resolve(state.pool);
+  return state.enginePromise ||= (async () => {
+    for (const candidate of ENGINE_CANDIDATES) {
+      try {
+        setEngineStatus(candidate.nnue ? 'Chargement de Stockfish 16 NNUE (40 Mo, une seule fois)…' : `Démarrage · ${candidate.label}…`, true);
+        const first = await spawnEngine(candidate);
+        state.pool = { engines: [first], waiters: [], candidate, target: poolTarget(candidate) };
+        state.engineLabel = candidate.label; setEngineStatus(`${candidate.label} · prêt`, false);
+        if (candidate.fallback) console.warn('Stockfish 16 NNUE indisponible : moteur de secours utilisé (', candidate.label, ')');
+        (async () => { for (let i = 1; i < state.pool.target; i++) { try { const extra = await spawnEngine(candidate); extra.busy = true; state.pool.engines.push(extra); releaseEngine(extra); } catch { break; } } })();
+        return state.pool;
+      } catch (error) { console.warn('Moteur de secours :', candidate.label, error); }
+    }
+    state.enginePromise = null;
+    setEngineStatus('Moteur indisponible', false);
+    throw new Error('Le coach d’analyse n’a pas pu démarrer.');
+  })();
+}
+function setEngineStatus(text, running, progress = null) {
+  const status = $('#engine-status'); if (status) status.textContent = text;
+  $('#engine-indicator')?.classList.toggle('running', !!running);
+  const bar = $('#analysis-progress');
+  if (bar) { bar.classList.toggle('hidden', progress === null); const fill = bar.firstElementChild; if (fill && progress !== null) fill.style.width = `${Math.round(progress * 100)}%`; }
+}
+function cancelAnalysis() {
+  state.analysisRun++;
+  state.branchRun++;
+  if (state.engineBusy) {
+    state.engineBusy = false;
+    state.pool?.engines.forEach(engine => { if (engine.busy) engine.abort(); });
+    setEngineStatus(state.engineLabel ? `${state.engineLabel} · prêt` : 'Coach d’analyse · prêt', false, null);
+  }
+}
+
+const REVIEW_CACHE_DB = 'chessreview-analysis-cache-v2';
+let reviewCacheDbPromise;
+function openReviewCache() {
+  return new Promise(resolve => {
+    if (!('indexedDB' in window)) return resolve(null);
+    const request = indexedDB.open(REVIEW_CACHE_DB, 1);
+    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains('positions')) request.result.createObjectStore('positions', { keyPath: 'key' }); };
+    request.onsuccess = () => resolve(request.result); request.onerror = () => resolve(null);
+  });
+}
+async function readPositionCache(key) {
+  if (state.analysisCache.has(key)) return state.analysisCache.get(key);
+  try {
+    reviewCacheDbPromise ||= openReviewCache(); const cache = await reviewCacheDbPromise; if (!cache) return null;
+    const value = await new Promise((resolve, reject) => { const req = cache.transaction('positions', 'readonly').objectStore('positions').get(key); req.onsuccess = () => resolve(req.result?.value || null); req.onerror = () => reject(req.error); });
+    if (value) state.analysisCache.set(key, value); return value;
+  } catch { return null; }
+}
+async function writePositionCache(key, value) {
+  state.analysisCache.set(key, value);
+  try {
+    reviewCacheDbPromise ||= openReviewCache(); const cache = await reviewCacheDbPromise; if (!cache) return;
+    await new Promise(resolve => { const req = cache.transaction('positions', 'readwrite').objectStore('positions').put({ key, value, savedAt: Date.now() }); req.onsuccess = req.onerror = () => resolve(); });
+  } catch {}
+}
+// Temps de recherche plafonné pour accélérer les bilans longs ; les positions déjà calculées sont mises en cache localement.
+const moveTimeFor = depth => Math.min(1200, 250 + depth * 35);
+async function searchPosition(fen, depth, run, isBranch = false) {
+  const key = `d${depth}:${fen.split(' ').slice(0, 4).join(' ')}`;
+  const cached = await readPositionCache(key); if (cached) return cached;
+  const engine = await acquireEngine();
+  try {
+    if (!isBranch && run !== state.analysisRun) throw new AnalysisCancelled();
+    if (isBranch && run !== state.branchRun) throw new AnalysisCancelled();
+    const result = await engine.search(fen, depth, moveTimeFor(depth));
+    if (result.aborted) throw new AnalysisCancelled();
+    void writePositionCache(key, result);
+    return result;
+  } finally { releaseEngine(engine); }
+}
+function terminalResult(chess) { return { score: chess.isCheckmate() ? -MATE_CP : 0, lines: [], depth: 0, terminal: true }; }
+
+function recomputeDerived() {
+  const items = state.analysis.filter(Boolean);
+  state.series = buildSeries(state.analysis, state.startEw);
+  state.accuracy = items.length ? computeAccuracy(items, state.series, state.startColor) : null;
+}
+let refreshQueued = false;
+function queueRefresh() { if (refreshQueued) return; refreshQueued = true; requestAnimationFrame(() => { refreshQueued = false; refreshView({ summary: true }); }); }
+
+async function analyseCurrentGame() {
+  const game = state.currentGame; if (!game || state.engineBusy) return;
+  const run = ++state.analysisRun;
+  const cancelled = () => run !== state.analysisRun || state.currentGame !== game;
+  const button = $('#start-analysis');
+  state.engineBusy = true; button.disabled = true; button.textContent = 'Analyse…';
+  setEngineStatus('Démarrage du coach…', true, 0);
+  try {
+    const pool = await ensureEngine(); if (cancelled()) return;
+    const depth = Math.max(8, Math.min(20, Number(state.settings.analysisDepth) || 14));
+    const moves = state.verboseMoves; const n = moves.length;
+    const replay = state.startFen ? new Chess(state.startFen) : new Chess();
+    const fens = [replay.fen()], legal = [], played = [], terminals = [replay.isGameOver() ? terminalResult(replay) : null];
+    for (let i = 0; i < n; i++) {
+      legal.push(replay.moves().length);
+      const move = replay.move(moves[i].san);
+      if (!move) throw new Error(`Coup ${i + 1} illisible.`);
+      played.push(move); fens.push(replay.fen()); terminals.push(replay.isGameOver() ? terminalResult(replay) : null);
+    }
+    state.analysis = new Array(n).fill(null); state.series = []; state.accuracy = null; state.startEw = undefined;
+    if (!state.branch) state.ply = 0;
+    refreshView({ summary: true, list: true });
+    const results = new Array(n + 1); const items = []; let built = 0, done = 0;
+    const build = () => {
+      if (results[0] && state.startEw === undefined) state.startEw = whitePov(results[0], fens[0]);
+      while (built < n && results[built] && results[built + 1]) {
+        const i = built, move = played[i], uci = move.from + move.to + (move.promotion || '');
+        items[i] = evaluateMove({ index: i, san: move.san, uci, fenBefore: fens[i], fenAfter: fens[i + 1], before: results[i], after: results[i + 1], legalCount: legal[i], played: move, prevMove: played[i - 1], prevLoss: items[i - 1]?.loss || 0, bookPly: state.bookPly });
+        state.analysis[i] = items[i]; built++;
+      }
+    };
+    const order = [...Array(n + 1).keys()];
+    await mapWithConcurrency(order, Math.max(1, pool.target), async index => {
+      if (cancelled()) throw new AnalysisCancelled();
+      results[index] = terminals[index] || await searchPosition(fens[index], depth, run);
+      done++; build();
+      if (!cancelled()) { recomputeDerived(); setEngineStatus(`Analyse… ${done}/${n + 1} positions`, true, done / (n + 1)); queueRefresh(); }
+    });
+    if (cancelled()) return;
+    build(); recomputeDerived();
+    const payload = {
+      analysis: items, analysisVersion: REVIEW_VERSION, analysisDepth: depth,
+      analysisEngine: state.engineLabel, reviewed: true, analysed: true,
+      evalStart: Math.round(state.startEw ?? 0), accuracy: state.accuracy, reviewedAt: Date.now()
+    };
+    const wasReviewed = !!game.reviewed;
+    Object.assign(game, payload);
+    const key = state.activeChessAccountKey; const isPgn = game.source === 'pgn';
+    if (!wasReviewed && !isPgn) bucket(key).totals = totalsFromGames(bucket(key).games);
+    if (!isPgn) {
+    void writeLocalGames(accountUsername(key), [game]);
+    setDoc(doc(gamesRef(), game.id), { ...payload, updatedAt: serverTimestamp() }, { merge: true }).catch(() => {
+      toastOnce('Bilan affiché, synchronisation cloud en attente.');
+    });
+    }
+    refreshView({ summary: true, list: true });
+    paintIfActive(key);
+    toast('Bilan complet prêt.');
+  } catch (error) {
+    if (error instanceof AnalysisCancelled) return;
+    console.error(error); setEngineStatus('Coach indisponible', false, null); toast(error.message || 'Analyse impossible.', 'error');
+  } finally {
+    if (run === state.analysisRun) {
+      state.engineBusy = false; button.disabled = !state.verboseMoves.length;
+      button.textContent = state.currentGame?.reviewed && state.currentGame.analysisVersion === REVIEW_VERSION ? 'Ré-analyser' : 'Lancer le bilan';
+      setEngineStatus(state.engineLabel ? `${state.engineLabel} · prêt` : 'Coach d’analyse · prêt', false, null);
+    }
+  }
+}
+$('#start-analysis').addEventListener('click', analyseCurrentGame);
+
+// ---------------- Échiquier interactif, variantes & bilan en direct ----------------
+function resetAnalysisView({ goToLibrary = false, keepPage = false } = {}) {
+  cancelAnalysis();
+  Object.assign(state, {
+    currentGame: null, currentChess: null, verboseMoves: [], analysis: [], series: [], accuracy: null,
+    ply: 0, startEw: undefined, branch: null, selectedSquare: null, legalTargets: [],
+    retryMode: null, pendingPromotion: null, userMarks: new Set(), userArrows: []
+  });
+  const board = $('#chessboard');
+  if (board) board.innerHTML = `<div class="board-placeholder"><img src="${PIECE_CDN}wN.svg" onerror="this.onerror=null;this.src='images/pieces/wn.svg'" alt="" /><span>Charge une partie pour afficher l'échiquier</span></div>`;
+  const list = $('#move-list'); if (list) list.innerHTML = '<div class="empty-state compact"><div class="empty-icon"><i class="fa-solid fa-chess-knight"></i></div><strong>En attente d\'une partie</strong><p>Les coups et tes variantes apparaîtront ici.</p></div>';
+  const summaryEl = $('#game-summary-content'); if (summaryEl) summaryEl.innerHTML = '<div class="summary-empty">Le bilan apparaîtra ici dès que l\'analyse de la partie sera lancée.</div>';
+  $('#coach-box')?.classList.add('hidden');
+  $('#branch-controls')?.classList.add('hidden');
+  $('#promotion-modal')?.classList.add('hidden');
+  const subtitle = $('#analysis-subtitle'); if (subtitle) subtitle.textContent = 'Sélectionne une partie dans ta bibliothèque pour démarrer.';
+  const start = $('#start-analysis'); if (start) { start.disabled = true; start.textContent = 'Lancer le bilan'; }
+  setEngineStatus(state.engineLabel ? `${state.engineLabel} · prêt` : 'Coach d’analyse · prêt', false, null);
+  if (goToLibrary && !keepPage && $('#page-analysis')?.classList.contains('active')) navigate('games');
+}
+
+function savedAnalysisFor(game, moves) {
+  if (game.analysisVersion !== REVIEW_VERSION || !Array.isArray(game.analysis) || game.analysis.length !== moves.length) return null;
+  return game.analysis.every((item, i) => item && item.san === moves[i].san) ? game.analysis : null;
+}
+
+function openGame(id) {
+  const game = state.pgnGames?.get(id) || state.games.find(g => g.id === id); if (!game) return;
+  if (!game.pgn || game.reviewable === false) return toast('Cette archive contient le résultat mais pas la liste des coups.', 'error');
+  const chess = parseGamePgn(game.pgn);
+  if (!chess) return toast('Impossible de reconstruire les coups de cette partie.', 'error');
+
+  cancelAnalysis();
+  state.currentGame = game;
+  state.currentChess = chess;
+  state.verboseMoves = chess.history({ verbose: true });
+  state.ply = 0;
+  state.branch = null;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.retryMode = null;
+  state.pendingPromotion = null;
+  state.userMarks = new Set();
+  state.userArrows = [];
+
+  const fenHeader = String(game.pgn).match(/^\[FEN\s+"([^"]+)"\]/mi);
+  state.startFen = fenHeader?.[1] || null;
+  state.startColor = state.startFen?.split(/\s+/)[1] === 'b' ? 'b' : 'w';
+  state.bookPly = Number.isFinite(game.bookPly) && game.bookPly > 0 ? game.bookPly : openingFromUrl(ecoUrlOf(game)).bookPly;
+  const saved = savedAnalysisFor(game, state.verboseMoves);
+  state.analysis = state.verboseMoves.map((_, i) => saved?.[i] ?? null);
+  state.startEw = saved ? (game.evalStart ?? 0) : undefined;
+  recomputeDerived();
+
+  // Orientation automatique vers le joueur connecté (Blancs en bas si Blancs, Noirs en bas si Noirs)
+  const username = (activeChessAccount()?.username || '').toLowerCase();
+  const isPlayerBlack = !!(username && (game.black || '').toLowerCase() === username);
+  state.flipped = !!(state.settings.autoOrientation && isPlayerBlack);
+
+  $('#analysis-subtitle').textContent = `${game.white} contre ${game.black} · ${safeDate(game.date)} · ${formatTimeControl(game.timeControl)}`;
+  $('#board-white').textContent = game.white;
+  $('#board-black').textContent = game.black;
+  $('#board-white-rating').textContent = game.whiteElo ? `${game.whiteElo} Elo` : '—';
+  $('#board-black-rating').textContent = game.blackElo ? `${game.blackElo} Elo` : '—';
+  $('#board-result').textContent = game.result || '—';
+  $('#board-opening').textContent = displayOpening(game) || 'Ouverture non renseignée';
+  $('#move-total').textContent = `${Math.ceil(state.verboseMoves.length / 2)} coups · ${state.verboseMoves.length} demi-coups`;
+  navigate('analysis');
+  refreshView({ summary: true, list: true });
+  $('#start-analysis').disabled = !state.verboseMoves.length;
+  $('#start-analysis').textContent = saved ? 'Ré-analyser' : 'Lancer le bilan';
+}
+
+function positionAt(ply) {
+  const chess = state.startFen ? new Chess(state.startFen) : new Chess();
+  for (let i = 0; i < ply; i++) chess.move(state.verboseMoves[i].san);
+  return chess;
+}
+function activePosition() {
+  if (!state.branch) return positionAt(state.ply);
+  const chess = new Chess(state.branch.baseFen);
+  for (let i = 0; i < state.branch.ply; i++) chess.move(state.branch.moves[i].san);
+  return chess;
+}
+function currentItem() {
+  if (state.branch) return state.branch.ply > 0 ? state.branch.analysis[state.branch.ply - 1] || null : itemAt(state.branch.basePly);
+  return itemAt(state.ply);
+}
+const itemAt = ply => (ply > 0 ? state.analysis[ply - 1] : null);
+
+function squareCenter(square) {
+  const file = square.charCodeAt(0) - 97, rank = Number(square[1]) - 1;
+  return { x: (state.flipped ? 7 - file : file) * 100 + 50, y: (state.flipped ? rank : 7 - rank) * 100 + 50 };
+}
+
+function drawSvgArrow(svg, ns, fromSq, toSq, { color = '#81b64c', dashed = false, opacity = 0.9 } = {}) {
+  const from = squareCenter(fromSq), to = squareCenter(toSq);
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+  const head = 44, endX = to.x - ux * 12, endY = to.y - uy * 12, baseX = endX - ux * head, baseY = endY - uy * head;
+  const line = document.createElementNS(ns, 'line');
+  const attrs = { x1: from.x, y1: from.y, x2: baseX, y2: baseY, stroke: color, 'stroke-width': 16, 'stroke-linecap': 'round', opacity };
+  if (dashed) attrs['stroke-dasharray'] = '20 14';
+  for (const [k, v] of Object.entries(attrs)) line.setAttribute(k, v);
+  const arrow = document.createElementNS(ns, 'polygon');
+  arrow.setAttribute('points', `${endX},${endY} ${baseX - uy * 25},${baseY + ux * 25} ${baseX + uy * 25},${baseY - ux * 25}`);
+  arrow.setAttribute('fill', color);
+  arrow.setAttribute('opacity', opacity);
+  svg.append(line, arrow);
+}
+
+function appendBoardArrows(boardEl) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'board-arrows');
+  svg.setAttribute('viewBox', '0 0 800 800');
+  svg.setAttribute('aria-hidden', 'true');
+
+  // 1) Flèche du meilleur coup (verte)
+  const item = currentItem();
+  if (item?.bestUci && (state.branch || !['best', 'brilliant', 'great', 'book', 'forced', 'excellent'].includes(item.cls))) {
+    drawSvgArrow(svg, ns, item.bestUci.slice(0, 2), item.bestUci.slice(2, 4), { color: '#81b64c', opacity: 0.9 });
+  }
+  // 2) Flèche en pointillés du coup de la partie ou de la variante en cours
+  if (state.branch && state.branch.ply > 0) {
+    const bMove = state.branch.moves[state.branch.ply - 1];
+    if (bMove) drawSvgArrow(svg, ns, bMove.from, bMove.to, { color: '#38bdf8', dashed: true, opacity: 0.85 });
+  } else if (state.retryMode?.hintArrow) {
+    drawSvgArrow(svg, ns, state.retryMode.hintArrow.from, state.retryMode.hintArrow.to, { color: '#38bdf8', dashed: true, opacity: 0.85 });
+  }
+  // 3) Flèches personnalisées dessinées au clic droit (en pointillés)
+  for (const a of state.userArrows) {
+    drawSvgArrow(svg, ns, a.from, a.to, { color: '#f59e0b', dashed: true, opacity: 0.88 });
+  }
+  boardEl.append(svg);
+}
+
+function renderBoard() {
+  const boardEl = $('#chessboard'); if (!state.currentChess) return;
+  const chess = activePosition();
+  const board = chess.board();
+  const files = state.flipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const ranks = state.flipped ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
+
+  const last = state.branch
+    ? (state.branch.ply > 0 ? state.branch.moves[state.branch.ply - 1] : state.verboseMoves[state.branch.basePly - 1])
+    : (state.ply ? state.verboseMoves[state.ply - 1] : null);
+  const item = currentItem();
+  const meta = item?.cls ? CLASSES[item.cls] : null;
+  const legalDestMap = new Map();
+  if (state.selectedSquare) {
+    for (const m of state.legalTargets) legalDestMap.set(m.to, m);
+  }
+
+  boardEl.innerHTML = '';
+  let badgeAt = null;
+  ranks.forEach((rank, rowIndex) => files.forEach((file, colIndex) => {
+    const col = file.charCodeAt(0) - 97;
+    const piece = board[8 - rank][col];
+    // Coloration échiquéenne officielle : a1 = foncée (verte), h1 = claire, a8 = claire, h8 = foncée (verte)
+    const isDark = (rank + col) % 2 !== 0;
+    const square = document.createElement('div');
+    square.className = `board-square playable ${isDark ? 'dark' : ''}`;
+    const name = `${file}${rank}`;
+    square.dataset.square = name;
+
+    if (state.selectedSquare === name) square.classList.add('selected');
+    if (state.retryMode?.hintSquare === name) square.classList.add('retry-hint');
+    if (state.userMarks.has(name)) square.classList.add('user-mark');
+    if (last && (last.from === name || last.to === name)) {
+      square.classList.add('last-move');
+      if (meta) { square.classList.add('has-class'); square.style.setProperty('--hl', meta.hl); }
+    }
+    if (last && last.to === name) badgeAt = { row: rowIndex, col: colIndex };
+
+    if (piece) {
+      const image = document.createElement('img');
+      image.className = 'piece-image';
+      image.draggable = true;
+      const code = ({ k: 'K', q: 'Q', r: 'R', b: 'B', n: 'N', p: 'P' })[piece.type];
+      image.src = `${PIECE_CDN}${piece.color}${code}.svg`;
+      image.onerror = () => { image.onerror = null; image.src = `images/pieces/${piece.color}${piece.type}.svg`; };
+      image.alt = `${piece.color === 'w' ? 'Blanche' : 'Noire'} ${({ k: 'roi', q: 'dame', r: 'tour', b: 'fou', n: 'cavalier', p: 'pion' })[piece.type]}`;
+      square.append(image);
+    }
+
+    // Points / anneaux de coups légaux selon le paramètre utilisateur
+    if (state.settings.showLegalMoves && legalDestMap.has(name)) {
+      const indicator = document.createElement('span');
+      indicator.className = piece ? 'legal-capture' : 'legal-dot';
+      square.append(indicator);
+    }
+
+    if (state.flipped ? file === 'h' : file === 'a') {
+      const coord = document.createElement('span'); coord.className = 'coord'; coord.textContent = rank; square.append(coord);
+    }
+    if (state.flipped ? rank === 8 : rank === 1) {
+      const coord = document.createElement('span'); coord.className = 'coord coord-file'; coord.textContent = file; square.append(coord);
+    }
+    boardEl.append(square);
+  }));
+
+  if (badgeAt && item?.cls && item.cls !== 'forced') {
+    const badge = document.createElement('img');
+    badge.className = 'board-move-badge';
+    badge.src = `images/move-badges/${item.cls}.svg`;
+    badge.alt = meta.label;
+    badge.title = `${meta.label}${meta.symbol ? ` ${meta.symbol}` : ''}`;
+    badge.style.left = `${(badgeAt.col + 1) * 12.5 - 5.6}%`;
+    badge.style.top = `${badgeAt.row * 12.5 + 0.2}%`;
+    boardEl.append(badge);
+  }
+  appendBoardArrows(boardEl);
+
+  if (state.branch) {
+    const m = state.branch.moves[state.branch.ply - 1];
+    $('#move-counter').textContent = m ? `Variante · ${m.san}` : 'Début de variante';
+  } else {
+    $('#move-counter').textContent = state.ply ? `${Math.ceil(state.ply / 2)}${state.ply % 2 ? '…' : '.'} ${state.verboseMoves[state.ply - 1]?.san || ''}` : 'Position initiale';
+  }
+
+  renderBranchControls();
+  renderEvalBar();
+}
+
+function renderBranchControls() {
+  const bar = $('#branch-controls');
+  if (!bar) return;
+  bar.classList.toggle('hidden', !state.branch);
+  if (state.branch) {
+    const count = state.branch.moves.length;
+    $('#branch-status-text').textContent = `Variante libre (${state.branch.ply}/${count} coup${count > 1 ? 's' : ''})`;
+  }
+  const replyBtn = $('#toggle-engine-reply');
+  const playBtn = $('#toggle-engine-play');
+  if (replyBtn) replyBtn.innerHTML = `<i class="fa-solid fa-robot"></i> Réponse auto : ${state.engineReply ? 'On' : 'Off'}`;
+  if (playBtn) playBtn.innerHTML = `<i class="fa-solid fa-robot"></i> Mode duel : ${state.engineReply ? 'On' : 'Off'}`;
+}
+
+function renderEvalBar() {
+  const bar = $('#eval-bar'); if (!bar) return;
+  const item = currentItem();
+  const ew = state.branch
+    ? (state.branch.ply > 0 ? item?.ew : (itemAt(state.branch.basePly)?.ew ?? state.startEw))
+    : (state.ply ? item?.ew : state.startEw);
+  const mate = (state.branch ? state.branch.ply > 0 : state.ply > 0) ? item?.mate : null;
+  const known = ew !== undefined && ew !== null;
+  const white = known ? winChance(ew) * 100 : 50;
+  bar.classList.toggle('flipped', state.flipped);
+  const fill = $('#eval-fill'); if (fill) fill.style.height = `${known ? Math.max(2, Math.min(98, white)) : 50}%`;
+  const label = $('#eval-bar-label'); label.textContent = known ? formatEval(ew, mate) : '—';
+  const whiteLeads = !known || ew >= 0; const atBottom = whiteLeads !== state.flipped;
+  bar.classList.toggle('label-bottom', atBottom); label.classList.toggle('on-light', whiteLeads);
+}
+
+// ---------------- Interaction pièces (Clic + Glisser-Déposer + Promotion + Flèches) ----------------
+function selectSquare(sq) {
+  const chess = activePosition();
+  const moves = chess.moves({ square: sq, verbose: true });
+  if (!moves.length) {
+    state.selectedSquare = null;
+    state.legalTargets = [];
+    renderBoard();
+    return false;
+  }
+  state.selectedSquare = sq;
+  state.legalTargets = moves;
+  renderBoard();
+  return true;
+}
+
+function showPromotionPicker(from, to, color) {
+  const modal = $('#promotion-modal'); if (!modal) return;
+  state.pendingPromotion = { from, to };
+  const pieces = [['q', 'Dame'], ['r', 'Tour'], ['b', 'Fou'], ['n', 'Cavalier']];
+  modal.innerHTML = pieces.map(([p, label]) => {
+    const code = p.toUpperCase();
+    return `<button type="button" class="promotion-choice" data-promo="${p}" title="Promouvoir en ${label}"><img src="${PIECE_CDN}${color}${code}.svg" onerror="this.onerror=null;this.src='images/pieces/${color}${p}.svg'" alt="${label}"></button>`;
+  }).join('');
+  modal.classList.remove('hidden');
+}
+$('#promotion-modal')?.addEventListener('click', event => {
+  const btn = event.target.closest('[data-promo]');
+  if (!btn || !state.pendingPromotion) return;
+  const { from, to } = state.pendingPromotion;
+  state.pendingPromotion = null;
+  $('#promotion-modal').classList.add('hidden');
+  void tryUserMove(from, to, btn.dataset.promo);
+});
+
+async function tryUserMove(from, to, promotion = null) {
+  if (!state.currentChess) return false;
+  const chess = activePosition();
+  const legal = chess.moves({ square: from, verbose: true }).filter(m => m.to === to);
+  if (!legal.length) return false;
+
+  if (legal.some(m => m.promotion) && !promotion) {
+    showPromotionPicker(from, to, chess.turn());
+    return true;
+  }
+
+  const fenBefore = chess.fen();
+  const legalCount = chess.moves().length;
+  const played = chess.move({ from, to, promotion: promotion || undefined });
+  if (!played) return false;
+  const fenAfter = chess.fen();
+
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.userArrows = [];
+  state.userMarks.clear();
+
+  // Mode « Rejouer ce coup » : retour immédiat si l'utilisateur joue exactement la même gaffe
+  if (state.retryMode && !state.branch && state.ply === state.retryMode.targetPly - 1) {
+    const realMove = state.verboseMoves[state.ply];
+    if (realMove && realMove.from === from && realMove.to === to && (!realMove.promotion || realMove.promotion === played.promotion)) {
+      toast('C’est le coup joué dans la partie — essaie d’en trouver un meilleur !', 'error');
+      renderBoard();
+      return false;
+    }
+    state.retryMode = null;
+  }
+
+  // Si on est sur la ligne principale et que l'utilisateur joue exactement le coup de la partie, on avance simplement
+  if (!state.branch && state.ply < state.verboseMoves.length) {
+    const nextMain = state.verboseMoves[state.ply];
+    if (nextMain.from === from && nextMain.to === to && (!nextMain.promotion || nextMain.promotion === played.promotion)) {
+      goToPly(state.ply + 1);
+      return true;
+    }
+  }
+
+  // Entrée ou poursuite de variante libre (et continuation du bilan en direct)
+  if (!state.branch) {
+    const baseChess = positionAt(state.ply);
+    state.branch = {
+      basePly: state.ply,
+      baseFen: baseChess.fen(),
+      moves: [],
+      ply: 0,
+      analysis: [],
+      evals: [],
+      startEw: itemAt(state.ply)?.ew ?? state.startEw ?? 0
+    };
+  }
+  if (state.branch.ply < state.branch.moves.length) {
+    state.branch.moves = state.branch.moves.slice(0, state.branch.ply);
+    state.branch.analysis = state.branch.analysis.slice(0, state.branch.ply);
+  }
+  const branchIndex = state.branch.moves.length;
+  state.branch.moves.push(played);
+  state.branch.ply = state.branch.moves.length;
+
+  playMoveSound(soundForMove(played));
+  if (chess.isGameOver()) playMoveSound('end');
+
+  refreshView({ summary: false, list: true });
+
+  // Évaluation tactique immédiate du coup exploré pour continuer le bilan en direct
+  await evaluateBranchMove(branchIndex, { fenBefore, fenAfter, played, legalCount });
+
+  // Réponse automatique du coach si activée
+  if (state.engineReply && state.branch && !chess.isGameOver()) {
+    const evalAfter = state.branch.evals?.[branchIndex];
+    const replyUci = evalAfter?.lines?.[0]?.move;
+    if (replyUci && replyUci.length >= 4) {
+      await sleep(320);
+      if (state.branch && state.branch.ply === branchIndex + 1) {
+        await tryUserMove(replyUci.slice(0, 2), replyUci.slice(2, 4), replyUci[4] || null);
+      }
+    }
+  }
+  return true;
+}
+
+async function evaluateBranchMove(branchIndex, { fenBefore, fenAfter, played, legalCount }) {
+  const b = state.branch;
+  if (!b) return;
+  const run = ++state.branchRun;
+  try {
+    await ensureEngine();
+    if (run !== state.branchRun || state.branch !== b) return;
+    const depth = Math.min(14, Math.max(10, Number(state.settings.analysisDepth) || 12));
+    const cBefore = new Chess(fenBefore);
+    const cAfter = new Chess(fenAfter);
+    const [before, after] = await Promise.all([
+      cBefore.isGameOver() ? terminalResult(cBefore) : searchPosition(fenBefore, depth, run, true),
+      cAfter.isGameOver() ? terminalResult(cAfter) : searchPosition(fenAfter, depth, run, true)
+    ]);
+    if (run !== state.branchRun || state.branch !== b) return;
+    const uci = played.from + played.to + (played.promotion || '');
+    const prevMove = branchIndex > 0 ? b.moves[branchIndex - 1] : state.verboseMoves[b.basePly - 1];
+    const prevLoss = branchIndex > 0 ? (b.analysis[branchIndex - 1]?.loss || 0) : (itemAt(b.basePly - 1)?.loss || 0);
+    const evaluated = evaluateMove({
+      index: b.basePly + branchIndex, san: played.san, uci, fenBefore, fenAfter,
+      before, after, legalCount, played, prevMove, prevLoss, bookPly: 0
+    });
+    b.analysis[branchIndex] = evaluated;
+    b.evals ||= [];
+    b.evals[branchIndex] = after;
+    refreshView({ summary: true, list: true });
+  } catch (error) {
+    if (!(error instanceof AnalysisCancelled)) console.warn('Évaluation variante :', error);
+  }
+}
+
+// Clics et Drag & Drop sur l'échiquier
+let dragFrom = null;
+let rightDragFrom = null;
+$('#chessboard')?.addEventListener('click', event => {
+  if (!state.currentChess) return;
+  const sqEl = event.target.closest('.board-square');
+  if (!sqEl) return;
+  const sq = sqEl.dataset.square;
+  state.userMarks.clear();
+  state.userArrows = [];
+
+  if (state.selectedSquare && state.legalTargets.some(m => m.to === sq)) {
+    void tryUserMove(state.selectedSquare, sq);
+    return;
+  }
+  if (state.selectedSquare === sq) {
+    state.selectedSquare = null; state.legalTargets = []; renderBoard(); return;
+  }
+  const chess = activePosition();
+  const piece = chess.get(sq);
+  if (piece && piece.color === chess.turn()) {
+    selectSquare(sq);
+  } else {
+    state.selectedSquare = null; state.legalTargets = []; renderBoard();
+  }
+});
+
+$('#chessboard')?.addEventListener('dragstart', event => {
+  const sqEl = event.target.closest('.board-square');
+  if (!sqEl || !state.currentChess) return;
+  const sq = sqEl.dataset.square;
+  const chess = activePosition();
+  const piece = chess.get(sq);
+  if (!piece || piece.color !== chess.turn()) { event.preventDefault(); return; }
+  dragFrom = sq;
+  selectSquare(sq);
+});
+$('#chessboard')?.addEventListener('dragover', event => { if (dragFrom) event.preventDefault(); });
+$('#chessboard')?.addEventListener('drop', event => {
+  if (!dragFrom) return;
+  event.preventDefault();
+  const sqEl = event.target.closest('.board-square');
+  const targetSq = sqEl?.dataset.square;
+  const from = dragFrom;
+  dragFrom = null;
+  if (targetSq && targetSq !== from) void tryUserMove(from, targetSq);
+});
+
+// Clic droit sur l'échiquier pour marquer des cases ou tracer des flèches en pointillés
+$('#chessboard')?.addEventListener('contextmenu', event => { event.preventDefault(); });
+$('#chessboard')?.addEventListener('mousedown', event => {
+  if (event.button !== 2) return;
+  const sqEl = event.target.closest('.board-square');
+  rightDragFrom = sqEl?.dataset.square || null;
+});
+$('#chessboard')?.addEventListener('mouseup', event => {
+  if (event.button !== 2 || !rightDragFrom) return;
+  const sqEl = event.target.closest('.board-square');
+  const to = sqEl?.dataset.square;
+  const from = rightDragFrom;
+  rightDragFrom = null;
+  if (!to) return;
+  if (to === from) {
+    if (state.userMarks.has(to)) state.userMarks.delete(to);
+    else state.userMarks.add(to);
+  } else {
+    const idx = state.userArrows.findIndex(a => a.from === from && a.to === to);
+    if (idx >= 0) state.userArrows.splice(idx, 1);
+    else state.userArrows.push({ from, to });
+  }
+  renderBoard();
+});
+
+// Contrôles de variante
+function exitBranch(goToBase = true) {
+  if (!state.branch) return;
+  const basePly = state.branch.basePly;
+  state.branch = null;
+  state.branchRun++;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  if (goToBase) state.ply = basePly;
+  refreshView({ summary: true, list: true });
+}
+$('#branch-reset')?.addEventListener('click', () => exitBranch(true));
+$('#branch-undo')?.addEventListener('click', () => {
+  if (!state.branch) return;
+  if (state.branch.ply <= 1) { exitBranch(true); return; }
+  state.branch.ply--;
+  state.branch.moves = state.branch.moves.slice(0, state.branch.ply);
+  state.branch.analysis = state.branch.analysis.slice(0, state.branch.ply);
+  refreshView({ summary: true, list: true });
+});
+function toggleEngineReply() {
+  state.engineReply = !state.engineReply;
+  renderBranchControls();
+  toast(state.engineReply ? 'Mode duel activé : le coach répondra à tes coups.' : 'Mode duel désactivé.');
+}
+$('#toggle-engine-reply')?.addEventListener('click', toggleEngineReply);
+$('#toggle-engine-play')?.addEventListener('click', toggleEngineReply);
+
+// ---------------- Feuille de partie, graphique & Coach ----------------
+function moveBadgeMarkup(item) {
+  if (!item?.cls || item.cls === 'forced') return '';
+  return `<img class="move-badge-image" src="images/move-badges/${item.cls}.svg" alt="${escapeHTML(CLASSES[item.cls].label)}" onerror="this.style.display='none'"/>`;
+}
+function renderMoveList() {
+  const container = $('#move-list');
+  if (!state.verboseMoves.length) { container.innerHTML = '<div class="empty-state compact"><div class="empty-icon"><i class="fa-solid fa-chess-knight"></i></div><strong>Aucun coup</strong><p>Cette archive ne contient pas de coups lisibles.</p></div>'; return; }
+  const rows = []; let next = 0; let number = state.startFen ? Math.max(1, Number.parseInt(state.startFen.trim().split(/\s+/)[5] || '1', 10) || 1) : 1;
+  if (state.startColor === 'b') { rows.push({ number: `${number}...`, white: null, black: next++ }); number++; }
+  while (next < state.verboseMoves.length) { const white = next++; const black = next < state.verboseMoves.length ? next++ : null; rows.push({ number: `${number}.`, white, black }); number++; }
+  const button = index => {
+    if (index == null) return '<span class="move-empty"></span>';
+    const item = state.analysis[index]; const label = item?.cls ? CLASSES[item.cls].label : 'Coup non analysé';
+    const isActive = !state.branch && state.ply === index + 1;
+    return `<button class="move-button ${item?.cls ? `cls-${item.cls}` : ''} ${isActive ? 'active' : ''}" data-ply="${index + 1}" title="${escapeHTML(label)}"><span class="move-san">${escapeHTML(state.verboseMoves[index].san)}</span>${moveBadgeMarkup(item)}</button>`;
+  };
+  const branchMarkup = (row) => {
+    if (!state.branch) return '';
+    const bPly = state.branch.basePly;
+    if (row.white !== bPly - 1 && row.black !== bPly - 1 && !(bPly === 0 && row.white === 0)) return '';
+    const bBtns = state.branch.moves.map((m, i) => {
+      const a = state.branch.analysis[i];
+      return `<button type="button" class="move-branch-btn ${state.branch.ply === i + 1 ? 'active' : ''}" data-branch-ply="${i + 1}">${escapeHTML(m.san)}${moveBadgeMarkup(a)}</button>`;
+    }).join('');
+    return `<div class="move-branch-box"><span class="move-branch-label">Variante</span>${bBtns}</div>`;
+  };
+  container.innerHTML = rows.map(row => `<div class="move-row"><span class="move-number">${row.number}</span>${button(row.white)}${button(row.black)}</div>${branchMarkup(row)}`).join('');
+  container.querySelector('.move-button.active, .move-branch-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function evalGraphMarkup() {
+  const s = state.series;
+  if (s.length < 2 && !(state.branch && state.branch.analysis.length)) return '';
+  const totalMain = Math.max(1, state.verboseMoves.length);
+  const extra = state.branch ? state.branch.moves.length : 0;
+  const W = 300, H = 64, step = W / Math.max(1, totalMain + (state.branch ? Math.max(0, state.branch.basePly + extra - totalMain) : 0));
+  const pts = s.map((v, i) => `${(i * step).toFixed(1)},${(H - v / 100 * H).toFixed(1)}`);
+  const area = pts.length >= 2 ? `M0,${H} L${pts.join(' L')} L${((s.length - 1) * step).toFixed(1)},${H} Z` : '';
+
+  let branchPath = '';
+  if (state.branch && state.branch.analysis.filter(Boolean).length) {
+    const startVal = winChance(state.branch.startEw ?? 0) * 100;
+    const bPts = [`${(state.branch.basePly * step).toFixed(1)},${(H - startVal / 100 * H).toFixed(1)}`];
+    state.branch.analysis.forEach((it, idx) => {
+      if (!it) return;
+      const v = winChance(it.ew) * 100;
+      bPts.push(`${((state.branch.basePly + idx + 1) * step).toFixed(1)},${(H - v / 100 * H).toFixed(1)}`);
+    });
+    branchPath = `<polyline points="${bPts.join(' ')}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3"/>`;
+  }
+
+  return `<div class="eval-graph" id="eval-graph" title="Clique pour naviguer dans la partie"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><rect width="${W}" height="${H}" fill="#3a3733"/>${area ? `<path d="${area}" fill="#f2f2ee"/>` : ''}<line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#8b968b" stroke-width=".6" stroke-dasharray="2 2"/>${branchPath}<line id="eval-marker" x1="0" x2="0" y1="0" y2="${H}" stroke="#81b64c" stroke-width="1.4"/></svg></div>`;
+}
+function updateGraphMarker() {
+  const marker = $('#eval-marker'); if (!marker) return;
+  const totalMain = Math.max(1, state.verboseMoves.length);
+  const pos = state.branch ? state.branch.basePly + state.branch.ply : state.ply;
+  const denom = Math.max(1, totalMain + (state.branch ? Math.max(0, state.branch.basePly + state.branch.moves.length - totalMain) : 0));
+  const x = pos * (300 / denom);
+  marker.setAttribute('x1', x); marker.setAttribute('x2', x);
+}
+function renderGameSummary() {
+  const target = $('#game-summary-content'); if (!target || !state.currentGame) return;
+  const items = state.analysis.filter(Boolean); const total = state.verboseMoves.length;
+  if (!items.length && !(state.branch && state.branch.analysis.some(Boolean))) {
+    target.innerHTML = '<div class="summary-empty">Le bilan apparaîtra ici dès que l\'analyse de la partie sera lancée.</div>';
+    return;
+  }
+  const counts = classCounts(state.analysis.map(item => item || null), state.startColor);
+  const acc = state.accuracy || { w: null, b: null }; const fmt = v => (v == null ? '—' : v.toFixed(1));
+  const rows = [...CLASS_ORDER, ...(counts.w.forced + counts.b.forced ? ['forced'] : []), CLASS_LAST].map(key => {
+    const meta = CLASSES[key]; const w = counts.w[key], b = counts.b[key];
+    return `<div class="review-row ${w + b ? '' : 'zero'}"><span class="review-label" style="--c:${meta.color}"><img src="images/move-badges/${key}.svg" alt="" onerror="this.style.display='none'"/>${meta.label}</span><b class="${w ? 'has' : ''}">${w}</b><b class="${b ? 'has' : ''}">${b}</b></div>`;
+  }).join('');
+  const done = items.length === total && state.analysis.every(Boolean);
+  target.innerHTML = `<div class="review-players"><div class="review-player"><span>${escapeHTML(state.currentGame.white)}</span><strong class="acc-white">${fmt(acc.w)}</strong><small>Précision</small></div><div class="review-player"><span>${escapeHTML(state.currentGame.black)}</span><strong class="acc-black">${fmt(acc.b)}</strong><small>Précision</small></div></div>${evalGraphMarkup()}<div class="summary-count-head"><span>Classement des coups</span><span>Blancs</span><span>Noirs</span></div><div class="summary-categories review-table">${rows}</div><div class="summary-foot">${items.length} / ${total} demi-coups évalués · ${done ? 'Bilan complet' : items.length ? 'Analyse en cours' : 'Exploration libre'}<br>Précision calculée coup par coup à partir de l’évaluation positionnelle.</div>`;
+  updateGraphMarker();
+}
+
+function renderCoach() {
+  const box = $('#coach-box'); if (!box) return;
+  if (state.retryMode && !state.branch) {
+    box.classList.remove('hidden');
+    box.style.setProperty('--c', '#8dd8ff');
+    box.innerHTML = `<img class="coach-icon" src="images/move-badges/best.svg" alt=""/><div class="coach-text"><strong>À toi de jouer !</strong><small>Trouve un meilleur coup sur l’échiquier (les points t’indiquent les coups autorisés si activés).</small></div><button type="button" class="coach-retry-btn" id="cancel-retry">Passer</button>`;
+    return;
+  }
+  const item = currentItem();
+  if (!item?.cls) { box.classList.add('hidden'); return; }
+  const meta = CLASSES[item.cls];
+  const canRetry = !state.branch && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(item.cls) && state.ply > 0;
+  const better = !['best', 'brilliant', 'great', 'book', 'forced'].includes(item.cls) && item.bestSan && item.bestSan !== item.san;
+  box.classList.remove('hidden'); box.style.setProperty('--c', meta.color);
+  box.innerHTML = `
+    <img class="coach-icon" src="images/move-badges/${item.cls}.svg" alt=""/>
+    <div class="coach-text">
+      <strong>${escapeHTML(item.san)} ${meta.text}</strong>
+      <small>${better ? `Meilleur coup : <b>${escapeHTML(item.bestSan)}</b>` : escapeHTML(meta.why)}</small>
+    </div>
+    ${canRetry ? `<button type="button" class="coach-retry-btn" data-retry-ply="${state.ply}"><i class="fa-solid fa-rotate-left"></i> Rejouer ce coup</button>` : ''}
+    <span class="coach-eval">${escapeHTML(formatEval(item.ew, item.mate))}</span>`;
+}
+$('#coach-box')?.addEventListener('click', event => {
+  const retryBtn = event.target.closest('[data-retry-ply]');
+  if (retryBtn) {
+    const targetPly = Number(retryBtn.dataset.retryPly);
+    const badMove = state.verboseMoves[targetPly - 1];
+    state.retryMode = { targetPly, hintSquare: badMove?.from || null, hintArrow: badMove ? { from: badMove.from, to: badMove.to } : null };
+    state.branch = null;
+    state.ply = Math.max(0, targetPly - 1);
+    if (badMove?.from) selectSquare(badMove.from);
+    refreshView({ summary: false, list: true });
+    return;
+  }
+  if (event.target.closest('#cancel-retry')) {
+    state.retryMode = null;
+    refreshView({ summary: false, list: true });
+  }
+});
+
+function renderMoveDetail() {
+  const pane = $('#details-tab'); const item = currentItem();
+  if (!item) { pane.innerHTML = '<div class="detail-empty">Lance le bilan ou joue un coup sur l’échiquier pour voir l’évaluation détaillée.</div>'; return; }
+  const meta = CLASSES[item.cls];
+  pane.innerHTML = `<div class="detail-card"><span class="detail-class" style="color:${meta.color}">${escapeHTML(meta.symbol)} ${escapeHTML(meta.label)}</span><h3>${escapeHTML(item.san)}</h3><p>${escapeHTML(meta.why)}</p><p>Chances de gain cédées : <strong>${(item.loss * 100).toFixed(1)} %</strong></p><p>Évaluation après le coup : <strong>${escapeHTML(formatEval(item.ew, item.mate))}</strong></p>${item.bestSan ? `<div class="best-line">Meilleur coup recommandé : <strong>${escapeHTML(item.bestSan)}</strong></div>` : ''}</div>`;
+}
+function refreshView({ summary = false, list = true } = {}) {
+  if (!state.currentChess) return;
+  if (list) renderMoveList();
+  if (summary) renderGameSummary(); else updateGraphMarker();
+  renderBoard(); renderCoach(); renderMoveDetail();
+}
+function goToPly(ply) {
+  if (!state.currentChess) return;
+  state.branch = null;
+  state.retryMode = null;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  const previous = state.ply;
+  state.ply = Math.max(0, Math.min(state.verboseMoves.length, ply));
+  if (state.ply > previous) {
+    playMoveSound(soundForMove(state.verboseMoves[state.ply - 1]));
+    if (state.ply === state.verboseMoves.length && state.currentGame?.result && state.currentGame.result !== '*') playMoveSound('end');
+  }
+  refreshView({ summary: true, list: true });
+}
+$('#move-list').addEventListener('click', event => {
+  const bBtn = event.target.closest('[data-branch-ply]');
+  if (bBtn && state.branch) {
+    state.branch.ply = Number(bBtn.dataset.branchPly);
+    state.selectedSquare = null; state.legalTargets = [];
+    refreshView({ summary: false, list: true });
+    return;
+  }
+  const button = event.target.closest('[data-ply]');
+  if (button) goToPly(Number(button.dataset.ply));
+});
+$('#game-summary-content').addEventListener('click', event => {
+  const graph = event.target.closest('#eval-graph'); if (!graph) return;
+  const rect = graph.getBoundingClientRect();
+  goToPly(Math.round((event.clientX - rect.left) / rect.width * state.verboseMoves.length));
+});
+$$('[data-analysis-tab]').forEach(button => button.addEventListener('click', () => {
+  const tab = button.dataset.analysisTab;
+  $$('.analysis-tab').forEach(b => b.classList.toggle('active', b === button));
+  $('#moves-tab').classList.toggle('hidden', tab !== 'moves');
+  $('#details-tab').classList.toggle('hidden', tab !== 'details');
+}));
+$('#move-first').addEventListener('click', () => goToPly(0));
+$('#move-prev').addEventListener('click', () => {
+  if (state.branch) {
+    if (state.branch.ply > 1) { state.branch.ply--; refreshView({ list: true }); }
+    else exitBranch(true);
+  } else goToPly(state.ply - 1);
+});
+$('#move-next').addEventListener('click', () => {
+  if (state.branch) {
+    if (state.branch.ply < state.branch.moves.length) { state.branch.ply++; refreshView({ list: true }); }
+  } else goToPly(state.ply + 1);
+});
+$('#move-last').addEventListener('click', () => goToPly(state.verboseMoves.length));
+$('#flip-board').addEventListener('click', () => { state.flipped = !state.flipped; renderBoard(); });
+document.addEventListener('keydown', event => {
+  if (!$('#page-analysis')?.classList.contains('active') || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if (event.key === 'ArrowLeft') { event.preventDefault(); $('#move-prev').click(); }
+  else if (event.key === 'ArrowRight') { event.preventDefault(); $('#move-next').click(); }
+  else if (event.key === 'Home') { event.preventDefault(); goToPly(0); }
+  else if (event.key === 'End') { event.preventDefault(); goToPly(state.verboseMoves.length); }
+});
+
+// ---------------- Préférences ----------------
+const BOARD_STYLES = {
+  'wood-dark': { name: 'Bois foncé', light: '#ead7bd', dark: '#68452f' },
+  walnut: { name: 'Noyer', light: '#e4cba7', dark: '#533a2b' },
+  green: { name: 'Vert classique', light: '#eeeed2', dark: '#769656' },
+  obsidian: { name: 'Obsidienne', light: '#aeb4bd', dark: '#343a40' },
+  classic: { name: 'Classique', light: '#f0d9b5', dark: '#b58863' }
+};
+function applySettings() {
+  const styleKey = BOARD_STYLES[state.settings.boardStyle] ? state.settings.boardStyle : 'wood-dark';
+  state.settings.boardStyle = styleKey;
+  state.settings.lightSquare = BOARD_STYLES[styleKey].light;
+  state.settings.darkSquare = BOARD_STYLES[styleKey].dark;
+  document.body.classList.toggle('light-theme', state.theme === 'light');
+  document.documentElement.style.setProperty('--light-square', state.settings.lightSquare);
+  document.documentElement.style.setProperty('--dark-square', state.settings.darkSquare);
+  $$('[data-board-style]').forEach(button => button.classList.toggle('selected', button.dataset.boardStyle === styleKey));
+  $('#auto-orientation').checked = state.settings.autoOrientation !== false;
+  const legalToggle = $('#show-legal-moves');
+  if (legalToggle) legalToggle.checked = state.settings.showLegalMoves !== false;
+  const depthSelect = $('#analysis-depth');
+  if (depthSelect) depthSelect.value = String(state.settings.analysisDepth || 14);
+  if ($('#marketing-consent')) $('#marketing-consent').checked = !!state.settings.marketingConsent;
+  if ($('#acquisition-source')) $('#acquisition-source').value = state.settings.acquisitionSource || '';
+  $$('#lang-switch [data-lang-choice]').forEach(b => b.classList.toggle('selected', b.dataset.langChoice === getLang()));
+  $$('[data-theme]').forEach(b => b.classList.toggle('selected', b.dataset.theme === state.theme));
+  $('#theme-toggle').innerHTML = state.theme === 'dark' ? '<i class="fa-regular fa-moon"></i>' : '<i class="fa-regular fa-sun"></i>';
+  $('#theme-toggle').title = state.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre';
+  if (state.currentChess) renderBoard();
+}
+$$('[data-theme]').forEach(button => button.addEventListener('click', async () => {
+  state.theme = button.dataset.theme; applySettings();
+  try { if (state.user) await saveProfile({ theme: state.theme }); }
+  catch { toast('Le thème ne peut pas être synchronisé pour le moment.', 'error'); }
+}));
+$('#save-settings').addEventListener('click', () => saveSettings(true));
+async function saveSettings(showToast = true) {
+  // Les couleurs viennent du style sélectionné, pour garder des pointeurs lisibles.
+  state.settings.autoOrientation = $('#auto-orientation').checked;
+  state.settings.showLegalMoves = $('#show-legal-moves') ? $('#show-legal-moves').checked : true;
+  state.settings.marketingConsent = !!$('#marketing-consent')?.checked;
+  state.settings.acquisitionSource = $('#acquisition-source')?.value || '';
+  state.settings.analysisDepth = 16;
+  if (state.currentGame) {
+    const username = (activeChessAccount()?.username || '').toLowerCase();
+    const isPlayerBlack = !!(username && (state.currentGame.black || '').toLowerCase() === username);
+    state.flipped = !!(state.settings.autoOrientation && isPlayerBlack);
+  }
+  try {
+    if (state.user) await saveProfile({ settings: state.settings, theme: state.theme });
+    applySettings();
+    if (showToast) toast('Préférences enregistrées.');
+  } catch { toast('Impossible de sauvegarder les préférences.', 'error'); }
+}
+$$('[data-board-style]').forEach(button => button.addEventListener('click', () => {
+  const style = button.dataset.boardStyle;
+  if (!BOARD_STYLES[style]) return;
+  state.settings.boardStyle = style; applySettings(); void saveSettings(false);
+}));
+$('#auto-orientation')?.addEventListener('change', () => { void saveSettings(false); });
+$('#show-legal-moves')?.addEventListener('change', () => { void saveSettings(false); });
+
+async function sendWelcomeNotification() {
+  try { if (!auth.currentUser) return; await state.profileCreationPromise; const token=await auth.currentUser.getIdToken(); await fetch('/.netlify/functions/sendpulse-event',{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({event:'welcome'})}); }
+  catch(error) { console.warn('E-mail de bienvenue différé :',error); }
+}
+
+/* Choix initiaux : thème, langue, plateau et provenance. */
+function showPreferencesOnboarding() {
+  if (!state.user || $('#preferences-onboarding')) return;
+  const overlay=document.createElement('div'); overlay.id='preferences-onboarding'; overlay.className='plans-overlay'; overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-modal','true');
+  overlay.innerHTML=`<div class="plans-dialog preferences-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div><h2>Personnalise ton espace</h2><p>Choisis ton expérience. Tu pourras modifier ces préférences à tout moment.</p><div class="preferences-grid"><label>Thème<select id="onboard-theme"><option value="dark">Sombre</option><option value="light">Clair</option></select></label><label>Langue<select id="onboard-lang"><option value="fr">Français</option><option value="en">English</option></select></label><label>Style d’échiquier<select id="onboard-board"><option value="wood-dark">Bois foncé</option><option value="walnut">Noyer</option><option value="green">Vert classique</option><option value="obsidian">Obsidienne</option><option value="classic">Classique</option></select></label><label>Où as-tu découvert ChessReview ?<select id="onboard-source"><option value="">Choisir…</option><option value="google">Google</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></label></div><label class="onboard-consent"><input id="onboard-marketing" type="checkbox"> J’accepte de recevoir les nouveautés et offres ChessReview par e-mail (au maximum une fois par semaine).</label><button class="button button-primary" id="onboard-save">Enregistrer et continuer</button></div>`;
+  document.body.append(overlay);
+  $('#onboard-theme').value=state.theme||'dark'; $('#onboard-lang').value=getLang(); $('#onboard-board').value=state.settings.boardStyle||'wood-dark';
+  $('#onboard-save').addEventListener('click',async()=>{
+    const button=$('#onboard-save');setBusy(button,true,'Enregistrement…');
+    state.theme=$('#onboard-theme').value; state.settings.boardStyle=$('#onboard-board').value; state.settings.lang=$('#onboard-lang').value; state.settings.acquisitionSource=$('#onboard-source').value; state.settings.marketingConsent=$('#onboard-marketing').checked; state.settings.onboardingCompleted=true;
+    try { setLang(state.settings.lang); applySettings(); await saveProfile({theme:state.theme,settings:state.settings}); overlay.remove(); toast('Préférences enregistrées.'); if(state.pendingWelcome){state.pendingWelcome=false;void sendWelcomeNotification();} }
+    catch { toast('Impossible de sauvegarder les préférences. Réessaie.','error'); setBusy(button,false); }
+  });
+}
+
+/* Administration sécurisée : l'autorisation est toujours vérifiée côté Netlify. */
+let adminUsersCache = []; let adminNextCursor = null;
+async function adminRequest(path, body = null) {
+  if (!auth.currentUser) throw new Error('Connexion requise.');
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch(`/.netlify/functions/${path}`, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Action administrative impossible.');
+  return data;
+}
+async function checkAdminAccess() {
+  const nav = $('#admin-nav'); if (!nav || !auth.currentUser) return;
+  try { const data = await adminRequest('admin-users'); nav.classList.remove('hidden'); adminUsersCache = data.users || []; adminNextCursor = data.nextCursor || null; renderAdminUsers(); }
+  catch { nav.classList.add('hidden'); }
+}
+function renderAdminUsers() {
+  const body = $('#admin-users-body'); if (!body) return;
+  const term = ($('#admin-search')?.value || '').trim().toLowerCase();
+  const users = adminUsersCache.filter(u => `${u.email} ${u.displayName} ${u.uid}`.toLowerCase().includes(term));
+  $('#admin-count').textContent = `${users.length} utilisateur(s) affiché(s)`;
+  const more=$('#admin-load-more');if(more)more.hidden=!adminNextCursor;
+  if (!users.length) { body.innerHTML = '<tr><td colspan="5" class="table-empty">Aucun utilisateur trouvé.</td></tr>'; return; }
+  body.innerHTML = users.map(u => `<tr><td><strong>${escapeHTML(u.displayName || 'Joueur')}</strong><br><small>${escapeHTML(u.email || u.uid)}</small></td><td>${escapeHTML(u.subscription?.plan || 'Gratuit / essai')}</td><td>${u.subscription?.expiresAt ? safeDate(u.subscription.expiresAt) : '—'}</td><td>${escapeHTML(u.settings?.acquisitionSource || '—')}</td><td><div class="admin-grant-controls"><select data-admin-plan="${escapeHTML(u.uid)}"><option value="premium">Premium gratuit</option><option value="basic">Basic gratuit</option><option value="free">Retirer l’abonnement</option></select><input data-admin-days="${escapeHTML(u.uid)}" type="number" min="1" max="3650" value="30" aria-label="Durée en jours"><button class="button button-primary" data-admin-grant="${escapeHTML(u.uid)}">Appliquer</button></div></td></tr>`).join('');
+}
+$('#admin-refresh')?.addEventListener('click', async () => { try { await checkAdminAccess(); toast('Liste administrateur actualisée.'); } catch(e) { toast(e.message,'error'); } });
+$('#admin-search')?.addEventListener('input', renderAdminUsers);
+$('#admin-load-more')?.addEventListener('click', async e=>{if(!adminNextCursor)return;const button=e.currentTarget;setBusy(button,true,'Chargement…');try{const data=await adminRequest(`admin-users?cursor=${encodeURIComponent(adminNextCursor)}`);adminUsersCache.push(...(data.users||[]));adminNextCursor=data.nextCursor||null;renderAdminUsers();}catch(err){toast(err.message,'error')}finally{setBusy(button,false)}});
+$('#admin-users-body')?.addEventListener('click', async e => {
+  const button = e.target.closest('[data-admin-grant]'); if (!button) return;
+  const uid = button.dataset.adminGrant, plan = $(`[data-admin-plan="${CSS.escape(uid)}"]`)?.value;
+  const days = Number($(`[data-admin-days="${CSS.escape(uid)}"]`)?.value || 30);
+  setBusy(button, true, 'Application…');
+  try { await adminRequest('admin-subscription', { uid, plan, days }); toast(plan === 'free' ? 'Abonnement retiré.' : `Accès ${plan} offert pour ${days} jours.`); await checkAdminAccess(); }
+  catch(err) { toast(err.message, 'error'); } finally { setBusy(button, false); }
+});
+
+/* Export vidéo Premium : rendu local de l'échiquier, encodage WebM puis conversion MP4 à la demande. */
+function premiumVideoAllowed() { if (state.access?.plan === 'premium' && state.access?.active) return true; showPlans(); toast('L’export vidéo MP4 est réservé à Premium.', 'error'); return false; }
+const sleepVideo = ms => new Promise(resolve => setTimeout(resolve, ms));
+function drawChessVideoFrame(ctx, chess, index, total, headers, boardStyle = 'green') {
+  const W = 1280, H = 720, boardX = 58, boardY = 40, size = 640, cell = 80;
+  ctx.fillStyle = '#101811'; ctx.fillRect(0,0,W,H);
+  const grad = ctx.createLinearGradient(0,0,W,H); grad.addColorStop(0,'#1c2b20'); grad.addColorStop(1,'#0b100d'); ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#e8f0e3'; ctx.font='700 34px Manrope,Arial'; ctx.fillText(headers.White || 'Blanc', 770, 125);
+  ctx.fillStyle='#9eb29a'; ctx.font='22px Arial'; ctx.fillText('contre', 770, 165);
+  ctx.fillStyle='#e8f0e3'; ctx.font='700 34px Manrope,Arial'; ctx.fillText(headers.Black || 'Noir', 770, 210);
+  ctx.fillStyle='#91a18d'; ctx.font='18px Arial'; ctx.fillText(headers.Event || 'ChessReview · Game to Video',770,265);
+  const board = chess.board();
+  const palette = { 'wood-dark':['#ead7bd','#68452f'], walnut:['#e4cba7','#533a2b'], green:['#eeeed2','#769656'], obsidian:['#aeb4bd','#343a40'], classic:['#f0d9b5','#b58863'] };
+  const squares=palette[boardStyle]||palette.green;
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++) {
+    const x=boardX+c*cell,y=boardY+r*cell; ctx.fillStyle=(r+c)%2===0?squares[0]:squares[1]; ctx.fillRect(x,y,cell,cell);
+    const piece=board[r][c]; if(piece){ const glyphs={wk:'♔',wq:'♕',wr:'♖',wb:'♗',wn:'♘',wp:'♙',bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'}; const g=glyphs[piece.color+piece.type]; ctx.font='66px "DejaVu Sans",serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=piece.color==='w'?'#fffdf2':'#171b18'; ctx.shadowColor=piece.color==='w'?'#202020':'#ffffff'; ctx.shadowBlur=2; ctx.fillText(g,x+40,y+42); ctx.shadowBlur=0; }
+  }
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.fillStyle='#c8d6c2'; ctx.font='20px Arial'; ctx.fillText(`Coup ${index} / ${total}`,770,380);
+  ctx.fillStyle='#263c2a'; ctx.fillRect(770,410,420,12); ctx.fillStyle='#9bd56e'; ctx.fillRect(770,410,420*(index/Math.max(1,total)),12);
+  ctx.fillStyle='#8b9b86'; ctx.font='16px Arial'; ctx.fillText('ChessReview · Analyse tes parties autrement',770,665);
+}
+async function exportGameMp4(game) {
+  if (!premiumVideoAllowed()) return;
+  if (!game?.pgn) return toast('Le PGN de cette partie est indisponible.', 'error');
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return toast('Ton navigateur ne prend pas en charge l’enregistrement vidéo.', 'error');
+  const canvas=document.createElement('canvas'); canvas.width=1280; canvas.height=720; const ctx=canvas.getContext('2d');
+  const parser=new Chess(); let loaded=false; try { loaded=parser.loadPgn(game.pgn); } catch {}
+  if (loaded===false) return toast('Impossible de lire le PGN de cette partie.', 'error');
+  const headers=parser.getHeaders?.() || {}; const moves=parser.history();
+  if (!moves.length) return toast('Cette partie ne contient aucun coup à exporter.', 'error');
+  const recorderChess=new Chess(); if(headers.FEN) { try { recorderChess.load(headers.FEN); } catch {} }
+  const stream=canvas.captureStream(30); const chunks=[];
+  const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
+  if(!mime){stream.getTracks().forEach(t=>t.stop());return toast('Ce navigateur ne propose pas de format vidéo compatible.','error');}
+  let recorder; try { recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4500000}); } catch { stream.getTracks().forEach(t=>t.stop()); return toast('Impossible de démarrer l’enregistrement vidéo sur ce navigateur.','error'); }
+  recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};
+  const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(new Error('Enregistrement vidéo interrompu.'));});
+  recorder.start(250); drawChessVideoFrame(ctx,recorderChess,0,moves.length,headers,state.settings.boardStyle); await sleepVideo(700);
+  for(let i=0;i<moves.length;i++) { recorderChess.move(moves[i]); drawChessVideoFrame(ctx,recorderChess,i+1,moves.length,headers,state.settings.boardStyle); await sleepVideo(150); }
+  await sleepVideo(500); recorder.stop(); await stopped; stream.getTracks().forEach(t=>t.stop());
+  const webm=new Blob(chunks,{type:'video/webm'}); toast('Vidéo créée. Conversion MP4 en cours…');
+  try {
+    const { FFmpeg } = await import('https://esm.sh/@ffmpeg/ffmpeg@0.12.10');
+    const { toBlobURL } = await import('https://esm.sh/@ffmpeg/util@0.12.1');
+    const ffmpeg=new FFmpeg(); const base='https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
+    await ffmpeg.load({coreURL:await toBlobURL(`${base}/ffmpeg-core.js`,'text/javascript'),wasmURL:await toBlobURL(`${base}/ffmpeg-core.wasm`,'application/wasm')});
+    await ffmpeg.writeFile('input.webm',new Uint8Array(await webm.arrayBuffer()));
+    const result=await ffmpeg.exec(['-i','input.webm','-an','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-movflags','+faststart','output.mp4']);
+    if(result!==0) throw new Error('Encodeur MP4 indisponible dans ce navigateur.');
+    const mp4=await ffmpeg.readFile('output.mp4'); const blob=new Blob([mp4.buffer],{type:'video/mp4'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a'); a.href=url; a.download=`ChessReview-${(headers.White||'White').replace(/[^a-z0-9_-]/gi,'_')}-vs-${(headers.Black||'Black').replace(/[^a-z0-9_-]/gi,'_')}.mp4`; a.click(); setTimeout(()=>URL.revokeObjectURL(url),60000); toast('Export MP4 terminé.');
+    await ffmpeg.terminate();
+  } catch(err) { console.error('MP4 export:',err); const url=URL.createObjectURL(webm),a=document.createElement('a');a.href=url;a.download='ChessReview-video.webm';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);toast('Conversion MP4 impossible ici : vidéo WebM téléchargée à la place.','error'); }
+}
+$('#pgn-video-export')?.addEventListener('click',()=>{ const text=$('#pgn-input')?.value?.trim(); if(!text)return toast('Colle ou charge un PGN avant de créer la vidéo.','error'); const parsed=parseGamePgn(text); if(!parsed)return toast('PGN invalide ou sans coups.','error'); exportGameMp4({pgn:text}); });
+$('#games-table-body')?.addEventListener('click',e=>{ const b=e.target.closest('[data-video-game]'); if(!b)return; const game=state.games.find(g=>g.id===b.dataset.videoGame); if(game) void exportGameMp4(game); });
+$('#export-all-pgn')?.addEventListener('click',async e=>{
+  const button=e.currentTarget; if(!state.user)return; setBusy(button,true,'Chargement de toutes les parties…');
+  try {
+    const usernames=[...new Set(Object.values(chessAccounts()).map(a=>(a?.username||'').toLowerCase()).filter(Boolean))];
+    const map=new Map(); for(const b of Object.values(state.buckets)) for(const g of (b.games||[])) map.set(g.id,g);
+    let cursor=null;
+    if(usernames.length){ for(;;){ const accountFilter=usernames.length===1?where('accountUsername','==',usernames[0]):where('accountUsername','in',usernames); const q=[accountFilter,orderBy('endTime','desc'),limit(500)]; if(cursor)q.push(startAfter(cursor)); const snap=await getDocs(query(gamesRef(),...q)); if(snap.empty)break; for(const d of snap.docs){if(!map.has(d.id))map.set(d.id,{id:d.id,...d.data()});} button.textContent=`Chargement… ${formatNumber(map.size)} parties`; if(snap.docs.length<500)break; cursor=snap.docs.at(-1); } }
+    const all=[...map.values()]; const pgns=all.filter(g=>g.pgn).map(g=>g.pgn.trim()); if(!pgns.length)throw new Error('Aucun PGN disponible à exporter.');
+    const blob=new Blob([pgns.join('\n\n\n')+'\n'],{type:'application/x-chess-pgn'}); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download=`ChessReview-toutes-les-parties-${pgns.length}.pgn`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);toast(`${pgns.length} parties exportées en un seul fichier PGN.`);
+  } catch(err){toast(err.message||'Export impossible.','error')} finally{setBusy(button,false)}
+});
+
+/* Footer + PGN export */
+(() => {
+  const f = document.createElement('footer'); f.className = 'app-footer';
+  f.innerHTML = 'Développé par <strong>MedagDev</strong> · <a href="mailto:MedagDev@outlook.com">MedagDev@outlook.com</a>'; 
+  document.querySelector('.page-container')?.insertAdjacentElement('afterend', f);
+  $('#export-pgn')?.addEventListener('click', () => {
+    const g = state.currentGame; if (!g?.pgn) return toast('Aucune partie à exporter.', 'error');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([g.pgn], { type: 'application/x-chess-pgn' }));
+    a.download = 'chessreview-game.pgn'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  });
+})();
+
+/* Sélecteur de source + lecteur PGN */
+(() => {
+  state.addSource = 'chesscom';
+  $$('#source-pick .source-opt').forEach(btn => btn.addEventListener('click', () => {
+    state.addSource = btn.dataset.source;
+    $$('#source-pick .source-opt').forEach(b => b.classList.toggle('active', b === btn));
+    const li = state.addSource === 'lichess';
+    $('#chess-username-label').textContent = li ? 'Pseudo Lichess' : 'Pseudo Chess.com';
+    $('#source-prefix').textContent = li ? 'lichess.org/@/' : 'chess.com/member/';
+  }));
+  $('#pgn-file')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (f) $('#pgn-input').value = await f.text(); e.target.value = '';
+  });
+  $('#pgn-open')?.addEventListener('click', async () => {
+    const text = $('#pgn-input').value.trim();
+    if (!text) return toast('Colle un PGN ou charge un fichier.', 'error');
+    const first = text.split(/\n\n(?=\[Event\s)/)[0];
+    if (!parseGamePgn(first)) return toast('PGN invalide ou sans coups.', 'error');
+    const hd = pgnHeaders(first); const id = 'pgn-' + await stableId(first);
+    state.pgnGames ||= new Map();
+    state.pgnGames.set(id, { id, pgn: first, source: 'pgn', white: hd.White || 'Blancs', black: hd.Black || 'Noirs', whiteElo: hd.WhiteElo || '', blackElo: hd.BlackElo || '',
+      result: hd.Result || '*', playerResult: 'unknown', date: (hd.UTCDate || hd.Date || '').replace(/\./g, '-') || null, timeControl: hd.TimeControl || '—',
+      opening: hd.Opening || 'Ouverture non renseignée', eco: hd.ECO || '', bookPly: 0, url: hd.Link || '', movesCount: quickMoveCount(first), reviewable: true,
+      accountUsername: '', rated: false, fairPlay: false, rules: 'chess', whiteAvatar: '', blackAvatar: '' });
+    openGame(id);
+  });
+})();
+
+// ---------------- Langue (répertoire lang/ : fr.js, en.js) ----------------
+initI18n();
+$$('[data-lang-choice]').forEach(button => button.addEventListener('click', () => setLang(button.dataset.langChoice)));
+onLangChange(code => {
+  state.settings.lang = code;
+  if (state.user) { try { saveProfile({ settings: { lang: code } }); } catch {} renderAll(); renderPlanUI(); }
+});
