@@ -1,4 +1,0 @@
-Stockfish 16 (NNUE) compilé en WebAssembly par Stockfish.js (nmrugg/stockfish.js, v16.0.0).
-Moteur : Stockfish (T. Romstad, M. Costalba, J. Kiiski, G. Linscott et contributeurs) — https://github.com/official-stockfish/Stockfish
-Réseau NNUE : nn-5af11540bbfe.nnue (réseau officiel de Stockfish 16).
-Licence : GNU GPL v3 (voir Copying.txt). Version monothread : aucun en-tête COOP/COEP requis.

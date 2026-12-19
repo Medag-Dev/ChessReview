@@ -1,22 +1,42 @@
-import { json, bearerToken } from '../lib/http.mjs';
+import { json, bearerToken, isAdminEmail } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 import { mailConfigured } from '../lib/sendpulse.mjs';
+
 const iso = v => { try { const ms = v?.toMillis ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(v)); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; } catch { return null; } };
-function isAdmin(decoded, env) {
-  const allowed = String(env.ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-  return !!decoded?.email && allowed.includes(decoded.email.toLowerCase());
-}
+
+// GET /.netlify/functions/admin-users[?cursor=...]  (réservé à ADMIN_EMAILS)
+// Liste TOUS les comptes Firebase Authentication (administrateur compris), même ceux sans document Firestore.
 export default async req => {
-  if (req.method !== 'GET') return json(405,{error:'Méthode non autorisée.'});
+  if (req.method !== 'GET') return json(405, { error: 'Méthode non autorisée.' });
   try {
-    const {auth,db}=adminServices(); const token=bearerToken(req);
-    if(!token)return json(401,{error:'Connexion requise.'});
-    let decoded; try{decoded=await auth.verifyIdToken(token)}catch{return json(401,{error:'Session expirée.'})}
-    if(!isAdmin(decoded,process.env))return json(403,{error:'Accès administrateur refusé.'});
-    const url=new URL(req.url);const cursor=url.searchParams.get('cursor');let q=db.collection('users').orderBy('createdAt','desc').limit(300);
-    if(cursor){const cursorSnap=await db.collection('users').doc(cursor).get();if(!cursorSnap.exists)return json(400,{error:'Curseur administrateur invalide.'});q=q.startAfter(cursorSnap);}
-    const snap=await q.get();
-    const users=snap.docs.map(d=>{const x=d.data();return {uid:d.id,email:x.email||'',displayName:x.displayName||'',subscription:x.subscription?{plan:x.subscription.plan||'',status:x.subscription.status||'',provider:x.subscription.provider||'',expiresAt:iso(x.subscription.expiresAt)}:null,settings:{acquisitionSource:x.settings?.acquisitionSource||''}}});
-    return json(200,{users,nextCursor:snap.size===300?snap.docs.at(-1).id:null,mailReady:mailConfigured(process.env)});
-  }catch(e){if(e instanceof ConfigError)return json(503,{error:'Firebase Admin non configuré.'});console.error('admin-users',e);return json(500,{error:'Impossible de charger les utilisateurs.'})}
+    const { auth, db } = adminServices();
+    const token = bearerToken(req);
+    if (!token) return json(401, { error: 'Connexion requise.' });
+    let decoded;
+    try { decoded = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée.' }); }
+    if (!isAdminEmail(decoded.email, process.env)) return json(403, { error: 'Accès administrateur refusé.' });
+
+    const cursor = new URL(req.url).searchParams.get('cursor') || undefined;
+    const page = await auth.listUsers(300, cursor);
+    const refs = page.users.map(u => db.collection('users').doc(u.uid));
+    const docs = refs.length ? await db.getAll(...refs) : [];
+    const byUid = new Map(docs.map(d => [d.id, d.exists ? d.data() : {}]));
+    const users = page.users.map(u => {
+      const x = byUid.get(u.uid) || {};
+      const sub = x.subscription;
+      return {
+        uid: u.uid,
+        email: u.email || x.email || '',
+        displayName: x.displayName || u.displayName || '',
+        isAdmin: isAdminEmail(u.email, process.env),
+        subscription: sub ? { plan: sub.plan || '', status: sub.status || '', provider: sub.provider || '', expiresAt: iso(sub.expiresAt) } : null,
+        settings: { acquisitionSource: x.settings?.acquisitionSource || '' }
+      };
+    });
+    return json(200, { users, nextCursor: page.pageToken || null, mailReady: mailConfigured(process.env) });
+  } catch (e) {
+    if (e instanceof ConfigError) return json(503, { error: e.message });
+    console.error('admin-users', e);
+    return json(500, { error: 'Impossible de charger les utilisateurs : ' + String(e.message).slice(0, 160) });
+  }
 };

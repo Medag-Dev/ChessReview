@@ -40,3 +40,9 @@ export function bearerToken(req) {
   const m = (req.headers.get('authorization') || '').match(/^Bearer\s+(.+)$/i);
   return m ? m[1] : null;
 }
+
+// Liste des administrateurs (ADMIN_EMAILS) : tolère espaces, guillemets, point-virgule et majuscules.
+export function adminEmails(env = process.env) {
+  return String(env.ADMIN_EMAILS || '').split(/[,;\s]+/).map(x => x.trim().replace(/^["']+|["']+$/g, '').toLowerCase()).filter(Boolean);
+}
+export const isAdminEmail = (email, env = process.env) => !!email && adminEmails(env).includes(String(email).trim().toLowerCase());

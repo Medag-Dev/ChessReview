@@ -73,9 +73,10 @@ export default async (req) => {
     }
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok || !data.redirectUrl || !data.cart?.id) {
-      console.error('Checkout Maketou refusé :', upstream.status, data?.code || '');
+      console.error('Checkout Maketou refusé :', upstream.status, JSON.stringify(data).slice(0, 400), 'produit:', productDocumentId);
       if (upstream.status === 429) return json(503, { error: 'Maketou est surchargé. Réessaie dans un instant.' });
-      return json(502, { error: 'Maketou n’a pas pu créer le paiement. Vérifie les produits et la clé API.' });
+      const why = { 401: 'Clé API Maketou invalide (MAKETOU_API_KEY).', 400: `Produit refusé par Maketou (${plan} ${period}) : vérifie l’identifiant public du produit et qu’il est publié.`, 422: 'Maketou a refusé les données envoyées.' }[upstream.status] || `Maketou a répondu ${upstream.status}.`;
+      return json(502, { error: `${why} [${data?.code || 'ERREUR'}${data?.message ? ' : ' + String(data.message).slice(0, 120) : ''}]` });
     }
     const paymentUrl = new URL(data.redirectUrl);
     if (paymentUrl.protocol !== 'https:') return json(502, { error: 'Maketou a retourné une adresse de paiement non sécurisée.' });

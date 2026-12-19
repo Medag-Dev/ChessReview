@@ -1,5 +1,5 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { json, bearerToken, originAllowed, siteBase } from '../lib/http.mjs';
+import { json, bearerToken, originAllowed, siteBase, isAdminEmail } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 import { sendEmail, mailConfigured } from '../lib/sendpulse.mjs';
 
@@ -15,8 +15,7 @@ export default async req => {
     if (!token) return json(401, { error: 'Connexion requise.' });
     let decoded;
     try { decoded = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée.' }); }
-    const admins = String(env.ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
-    if (!decoded.email || !admins.includes(decoded.email.toLowerCase())) return json(403, { error: 'Accès administrateur refusé.' });
+    if (!isAdminEmail(decoded.email, env)) return json(403, { error: 'Accès administrateur refusé.' });
 
     const body = await req.json().catch(() => ({}));
     const uid = String(body.uid || '');
@@ -25,8 +24,14 @@ export default async req => {
     if (!/^[A-Za-z0-9_-]{10,150}$/.test(uid) || !['basic', 'premium', 'free'].includes(plan)) return json(400, { error: 'Utilisateur ou offre invalide.' });
 
     const ref = db.collection('users').doc(uid);
-    const snap = await ref.get();
-    if (!snap.exists) return json(404, { error: 'Utilisateur introuvable.' });
+    let authUser;
+    try { authUser = await auth.getUser(uid); } catch { return json(404, { error: 'Utilisateur introuvable.' }); }
+    let snap = await ref.get();
+    if (!snap.exists) {
+      // Compte sans profil Firestore (jamais ouvert l'app) : on crée le profil minimal, sans toucher aux règles.
+      await ref.set({ email: authUser.email || '', displayName: authUser.displayName || (authUser.email || '').split('@')[0], createdAt: Timestamp.fromDate(new Date(authUser.metadata.creationTime || Date.now())) }, { merge: true });
+      snap = await ref.get();
+    }
 
     if (plan === 'free') {
       await ref.set({ subscription: FieldValue.delete(), subscriptionAdminUpdatedAt: FieldValue.serverTimestamp() }, { merge: true });
@@ -41,7 +46,7 @@ export default async req => {
     } else {
       try {
         const profile = snap.data();
-        const to = (await auth.getUser(uid)).email || profile.email;
+        const to = authUser.email || profile.email;
         if (!to) throw new Error('Cet utilisateur n’a pas d’adresse e-mail.');
         const lang = profile.settings?.lang === 'en' ? 'en' : 'fr';
         const name = profile.displayName || to.split('@')[0];
