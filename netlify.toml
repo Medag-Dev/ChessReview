@@ -1,0 +1,64 @@
+# ChessReview — configuration Netlify (seule configuration de déploiement du projet)
+# Application statique (HTML/JS/ES modules) + Netlify Functions (Node).
+# Aucune étape de build : le dossier "site" est publié tel quel.
+
+[build]
+  publish   = "site"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[functions]
+  node_bundler = "esbuild"
+
+# --- Proxys d'API publiques (Chess.com bloque certains appels navigateur) ---
+[[redirects]]
+  from   = "/api/chesscom"
+  to     = "/.netlify/functions/chesscom"
+  status = 200
+
+[[redirects]]
+  from   = "/api/lichess"
+  to     = "/.netlify/functions/lichess"
+  status = 200
+
+# Page de paiement dédiée (prix en USD, récapitulatif et moyen de paiement).
+[[redirects]]
+  from   = "/payment"
+  to     = "/payment.html"
+  status = 200
+
+# Fichiers inexistants -> vraie 404 (pas de fallback SPA : la navigation utilise #hash)
+# --- En-têtes de sécurité ---
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy        = "strict-origin-when-cross-origin"
+    X-Frame-Options        = "DENY"
+    Permissions-Policy     = "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security = "max-age=31536000"
+    # Autorise les popups Google (Firebase Auth signInWithPopup).
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+
+# --- Cache ---
+[[headers]]
+  for = "/vendor/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/images/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "no-cache"

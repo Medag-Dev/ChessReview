@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function activePaidSubscription() {
+      let rawSub = resource.data.get('subscription', {});
+      let sub = rawSub is map ? rawSub : {};
+      let expiry = sub.get('expiresAt', null);
+      return rawSub is map
+        && (sub.get('plan', '') == 'basic' || sub.get('plan', '') == 'premium')
+        && sub.get('status', 'active') == 'active'
+        && (expiry == null || (expiry is timestamp && expiry > request.time));
+    }
+
+    function profileCount(accounts) {
+      let a = accounts is map ? accounts : {};
+      return
+        (a.get('chesscom', null) != null ? 1 : 0) +
+        (a.get('chesscom2', null) != null ? 1 : 0) +
+        (a.get('chesscom3', null) != null ? 1 : 0) +
+        (a.get('chesscom4', null) != null ? 1 : 0) +
+        (a.get('chesscom5', null) != null ? 1 : 0) +
+        (a.get('chesscom6', null) != null ? 1 : 0) +
+        (a.get('chesscom7', null) != null ? 1 : 0) +
+        (a.get('chesscom8', null) != null ? 1 : 0) +
+        (a.get('chesscom9', null) != null ? 1 : 0) +
+        (a.get('chesscom10', null) != null ? 1 : 0) +
+        (a.get('chesscom11', null) != null ? 1 : 0) +
+        (a.get('chesscom12', null) != null ? 1 : 0) +
+        (a.get('chesscom13', null) != null ? 1 : 0) +
+        (a.get('chesscom14', null) != null ? 1 : 0) +
+        (a.get('chesscom15', null) != null ? 1 : 0) +
+        (a.get('chesscom16', null) != null ? 1 : 0) +
+        (a.get('chesscom17', null) != null ? 1 : 0) +
+        (a.get('chesscom18', null) != null ? 1 : 0) +
+        (a.get('chesscom19', null) != null ? 1 : 0) +
+        (a.get('chesscom20', null) != null ? 1 : 0);
+    }
+
+    function profileLimit() {
+      let rawSub = resource.data.get('subscription', {});
+      let sub = rawSub is map ? rawSub : {};
+      let createdAt = resource.data.get('createdAt', null);
+      return activePaidSubscription()
+        ? (sub.get('plan', '') == 'premium' ? 20 : 10)
+        : (createdAt is timestamp && request.time < createdAt + duration.value(3, 'd') ? 2 : 0);
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      // L'offre et la date de création ne peuvent être modifiées que par le backend/admin.
+      allow create: if isOwner(userId)
+        && !('subscription' in request.resource.data)
+        && (!('email' in request.resource.data) || request.resource.data.email == request.auth.token.email)
+        && request.resource.data.get('createdAt', null) == request.time
+        && profileCount(request.resource.data.get('accounts', {})) <= 2;
+      allow update: if isOwner(userId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'createdAt', 'email'])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accounts'])
+          || profileCount(request.resource.data.get('accounts', {})) <= profileLimit()
+          || profileCount(request.resource.data.get('accounts', {})) <= profileCount(resource.data.get('accounts', {}))
+        );
+      // Empêche de supprimer le document utilisateur pour recréer un essai gratuit.
+      allow delete: if false;
+
+      match /games/{gameId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+    }
+  }
+}

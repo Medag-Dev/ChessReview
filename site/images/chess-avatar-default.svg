@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="avBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1d3e58"/>
+      <stop offset="100%" stop-color="#0f1f2f"/>
+    </linearGradient>
+    <linearGradient id="avPiece" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b8eaff"/>
+      <stop offset="100%" stop-color="#60b6e8"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="24" fill="url(#avBg)"/>
+  <circle cx="96" cy="24" r="34" fill="#8dd8ff" fill-opacity="0.08"/>
+  <path d="M74 36c-3-4-8-7-14-7-5 0-9 2-13 5l-5-3-1 7c-3 3-5 7-5 12 0 4 2 8 6 10l-2 15h34l-3-17c6-2 10-7 10-13 0-4-3-7-7-9Zm-20 42h12l7 10H47l7-10Zm-15 13h42v7H39v-7Z" fill="url(#avPiece)"/>
+</svg>
