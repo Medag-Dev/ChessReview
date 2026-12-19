@@ -3251,7 +3251,7 @@ function showPreferencesOnboarding() {
 }
 
 /* Administration sécurisée : l'autorisation est toujours vérifiée côté Netlify. */
-let adminUsersCache = []; let adminNextCursor = null;
+let adminUsersCache = []; let adminNextCursor = null; let adminMailReady = true;
 async function adminRequest(path, body = null) {
   if (!auth.currentUser) throw new Error('Connexion requise.');
   const token = await auth.currentUser.getIdToken();
@@ -3262,14 +3262,14 @@ async function adminRequest(path, body = null) {
 }
 async function checkAdminAccess() {
   const nav = $('#admin-nav'); if (!nav || !auth.currentUser) return;
-  try { const data = await adminRequest('admin-users'); nav.classList.remove('hidden'); adminUsersCache = data.users || []; adminNextCursor = data.nextCursor || null; renderAdminUsers(); }
-  catch { nav.classList.add('hidden'); }
+  try { const data = await adminRequest('admin-users'); nav.classList.remove('hidden'); adminUsersCache = data.users || []; adminNextCursor = data.nextCursor || null; adminMailReady = data.mailReady !== false; renderAdminUsers(); }
+  catch (e) { nav.classList.add('hidden'); console.warn('Administration indisponible :', e.message); }
 }
 function renderAdminUsers() {
   const body = $('#admin-users-body'); if (!body) return;
   const term = ($('#admin-search')?.value || '').trim().toLowerCase();
   const users = adminUsersCache.filter(u => `${u.email} ${u.displayName} ${u.uid}`.toLowerCase().includes(term));
-  $('#admin-count').textContent = `${users.length} utilisateur(s) affiché(s)`;
+  $('#admin-count').textContent = `${users.length} utilisateur(s) affiché(s)` + (adminMailReady ? '' : ' · ⚠ E-mails SendPulse non configurés (variables Netlify)');
   const more=$('#admin-load-more');if(more)more.hidden=!adminNextCursor;
   if (!users.length) { body.innerHTML = '<tr><td colspan="5" class="table-empty">Aucun utilisateur trouvé.</td></tr>'; return; }
   body.innerHTML = users.map(u => `<tr><td><strong>${escapeHTML(u.displayName || 'Joueur')}</strong><br><small>${escapeHTML(u.email || u.uid)}</small></td><td>${escapeHTML(u.subscription?.plan || 'Gratuit / essai')}</td><td>${u.subscription?.expiresAt ? safeDate(u.subscription.expiresAt) : '—'}</td><td>${escapeHTML(u.settings?.acquisitionSource || '—')}</td><td><div class="admin-grant-controls"><select data-admin-plan="${escapeHTML(u.uid)}"><option value="premium">Premium gratuit</option><option value="basic">Basic gratuit</option><option value="free">Retirer l’abonnement</option></select><input data-admin-days="${escapeHTML(u.uid)}" type="number" min="1" max="3650" value="30" aria-label="Durée en jours"><button class="button button-primary" data-admin-grant="${escapeHTML(u.uid)}">Appliquer</button></div></td></tr>`).join('');
