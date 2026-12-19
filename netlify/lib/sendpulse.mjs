@@ -3,8 +3,11 @@ import { createHmac } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
 let tokenCache = { value: '', expiresAt: 0 };
-async function accessToken(env = process.env) {
-  if (env.SENDPULSE_API_KEY) return env.SENDPULSE_API_KEY;
+export function mailConfigured(env = process.env) {
+  return !!env.SENDPULSE_FROM_EMAIL && !!(env.SENDPULSE_API_KEY || (env.SENDPULSE_CLIENT_ID && env.SENDPULSE_CLIENT_SECRET));
+}
+async function accessToken(env = process.env, forceOAuth = false) {
+  if (env.SENDPULSE_API_KEY && !forceOAuth) return env.SENDPULSE_API_KEY;
   if (tokenCache.value && tokenCache.expiresAt > Date.now() + 60_000) return tokenCache.value;
   if (!env.SENDPULSE_CLIENT_ID || !env.SENDPULSE_CLIENT_SECRET) throw new Error('SendPulse API credentials are missing.');
   const res = await fetch('https://api.sendpulse.com/oauth/access_token', {
@@ -19,9 +22,9 @@ async function accessToken(env = process.env) {
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 export function unsubscribeUrl(uid, env = process.env) {
-  if (!env.MARKETING_UNSUBSCRIBE_SECRET || !env.SITE_URL) return '';
+  const base = env.SITE_URL || env.URL; if (!env.MARKETING_UNSUBSCRIBE_SECRET || !base) return '';
   const token=createHmac('sha256',env.MARKETING_UNSUBSCRIBE_SECRET).update(String(uid)).digest('hex');
-  return `${String(env.SITE_URL).replace(/\/+$/,'')}/.netlify/functions/unsubscribe?uid=${encodeURIComponent(uid)}&token=${token}`;
+  return `${String(base).replace(/\/+$/,'')}/.netlify/functions/unsubscribe?uid=${encodeURIComponent(uid)}&token=${token}`;
 }
 export function emailHtml({ name = 'Joueur', title, intro, cta = 'Découvrir ChessReview', url, footer = 'Tu reçois cet e-mail à propos de ton compte ChessReview.', theme = 'dark', boardStyle = 'green', lang = 'fr', unsubscribe = '' }) {
   const palette = { green: '#9bd56e', walnut: '#c79a6b', classic: '#b58863', obsidian: '#aeb4bd', 'wood-dark': '#c9a77b' };
@@ -60,7 +63,10 @@ export async function sendEmail({ to, name, subject, html, text = '', templateDa
     email.html = Buffer.from(html || emailHtml(templateData || { name, title: subject, intro: text, url: env.SITE_URL }), 'utf8').toString('base64');
     email.text = text || subject;
   }
-  const res = await fetch('https://api.sendpulse.com/smtp/emails', { method:'POST', headers:{ Authorization:`Bearer ${token}`, 'Content-Type':'application/json' }, body:JSON.stringify({ email }) });
+  const post = tk => fetch('https://api.sendpulse.com/smtp/emails', { method:'POST', headers:{ Authorization:`Bearer ${tk}`, 'Content-Type':'application/json' }, body:JSON.stringify({ email }) });
+  let res = await post(token);
+  // Clé API refusée (401) : on retente avec l'authentification OAuth (ID + secret API SendPulse) si elle est configurée.
+  if (res.status === 401 && env.SENDPULSE_API_KEY && env.SENDPULSE_CLIENT_ID && env.SENDPULSE_CLIENT_SECRET) res = await post(await accessToken(env, true));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`SendPulse send failed (${res.status}): ${JSON.stringify(data).slice(0,400)}`);
   return data;

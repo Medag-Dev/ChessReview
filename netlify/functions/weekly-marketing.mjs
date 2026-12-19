@@ -7,7 +7,7 @@ export const config = { schedule: '0 10 * * *' };
 export default async () => {
   const env = process.env;
   try {
-    if (!env.SITE_URL) throw new Error('SITE_URL is required for marketing links.');
+    if (!(env.SITE_URL || env.URL)) throw new Error('SITE_URL is required for marketing links.');
     const { db } = adminServices(env);
     const stateRef = db.collection('systemJobs').doc('weekly-marketing');
     const stateSnap = await stateRef.get();
@@ -36,7 +36,7 @@ export default async () => {
       const content = lang === 'en'
         ? { subject: 'Your next chess improvement starts with ChessReview', title: 'Ready to level up?', intro: 'Your ChessReview space is waiting. Review your games, discover your recurring mistakes and unlock Premium tools such as animated PGN-to-MP4 exports.', cta: 'Explore Premium', footer: 'You receive this email because you opted in to ChessReview updates. You can unsubscribe at any time.' }
         : { subject: 'Prêt à passer au niveau supérieur ?', title: 'Tes progrès commencent ici.', intro: 'Ton espace ChessReview t’attend. Analyse tes parties, repère tes erreurs récurrentes et découvre les outils Premium, dont l’export animé de PGN en vidéo MP4.', cta: 'Découvrir Premium', footer: 'Tu reçois cet e-mail car tu as accepté les nouveautés ChessReview. Tu peux te désabonner à tout moment.' };
-      const templateData = { name, title: content.title, intro: content.intro, cta: content.cta, url: `${String(env.SITE_URL).replace(/\/+$/, '')}/#settings`, footer: content.footer, theme: user.theme || 'dark', boardStyle: settings.boardStyle || 'green', lang, unsubscribe: unsubscribeUrl(userDoc.id, env) };
+      const templateData = { name, title: content.title, intro: content.intro, cta: content.cta, url: `${String(env.SITE_URL || env.URL).replace(/\/+$/, '')}/#settings`, footer: content.footer, theme: user.theme || 'dark', boardStyle: settings.boardStyle || 'green', lang, unsubscribe: unsubscribeUrl(userDoc.id, env) };
       try {
         await sendEmail({ to: email, name, subject: content.subject, templateData, text: content.intro }, env);
         await userDoc.ref.set({ marketingLastSentAt: Timestamp.now(), marketingLastSentType: 'weekly-upgrade', updatedAt: FieldValue.serverTimestamp() }, { merge: true });

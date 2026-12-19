@@ -2,7 +2,7 @@
 // Crée un panier Maketou côté serveur et renvoie la vraie redirectUrl. Le prix et le produit ne viennent
 // JAMAIS du navigateur : seul "plan" (basic|premium) est accepté, l'identifiant produit vient de l'environnement.
 import { FieldValue } from 'firebase-admin/firestore';
-import { json, originAllowed, bearerToken } from '../lib/http.mjs';
+import { json, originAllowed, bearerToken, siteBase } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 import { MAKETOU_BASE } from '../lib/maketou.mjs';
 
@@ -11,7 +11,7 @@ export default async (req) => {
   if (req.method !== 'POST') return json(405, { error: 'Méthode non autorisée.' });
   if (!originAllowed(req, env)) return json(403, { error: 'Origine non autorisée.' });
 
-  const siteUrl = String(env.SITE_URL || '').replace(/\/+$/, '');
+  const siteUrl = siteBase(env, req);
   const missing = ['MAKETOU_API_KEY', 'MAKETOU_WEBHOOK_TOKEN', 'FIREBASE_SERVICE_ACCOUNT_JSON'].filter(k => !env[k]);
   if (!/^https:\/\//i.test(siteUrl)) missing.unshift('SITE_URL (https://…)');
   if (missing.length) {

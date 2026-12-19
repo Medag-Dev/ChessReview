@@ -3282,7 +3282,7 @@ $('#admin-users-body')?.addEventListener('click', async e => {
   const uid = button.dataset.adminGrant, plan = $(`[data-admin-plan="${CSS.escape(uid)}"]`)?.value;
   const days = Number($(`[data-admin-days="${CSS.escape(uid)}"]`)?.value || 30);
   setBusy(button, true, 'Application…');
-  try { await adminRequest('admin-subscription', { uid, plan, days }); toast(plan === 'free' ? 'Abonnement retiré.' : `Accès ${plan} offert pour ${days} jours.`); await checkAdminAccess(); }
+  try { const res = await adminRequest('admin-subscription', { uid, plan, days }); toast((plan === 'free' ? 'Abonnement retiré.' : `Accès ${plan} offert pour ${days} jours.`) + (res.emailSent ? ' E-mail envoyé.' : ` E-mail NON envoyé : ${res.emailError || 'raison inconnue'}`), res.emailSent ? undefined : 'error'); await checkAdminAccess(); }
   catch(err) { toast(err.message, 'error'); } finally { setBusy(button, false); }
 });
 

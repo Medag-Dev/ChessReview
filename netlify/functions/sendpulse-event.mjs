@@ -1,5 +1,5 @@
 import { FieldValue } from 'firebase-admin/firestore';
-import { json, bearerToken, originAllowed } from '../lib/http.mjs';
+import { json, bearerToken, originAllowed, siteBase } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 import { sendEmail } from '../lib/sendpulse.mjs';
 export default async req => {
@@ -16,7 +16,7 @@ export default async req => {
     if(!claimed)return json(200,{ok:true,duplicate:true});
     const userSnap=await db.collection('users').doc(decoded.uid).get();const profile=userSnap.exists?userSnap.data():{};const lang=profile.settings?.lang==='en'?'en':'fr';
     const title=lang==='en'?'Welcome to ChessReview':'Bienvenue sur ChessReview';const intro=lang==='en'?'Your chess workspace is ready. Connect your Chess.com or Lichess profile and start reviewing your games.':'Ton espace d’analyse est prêt. Connecte ton profil Chess.com ou Lichess et commence à revoir tes parties.';
-    try{await sendEmail({to:decoded.email,name:profile.displayName||decoded.email.split('@')[0],subject:title,templateData:{name:profile.displayName||decoded.email.split('@')[0],title,intro,cta:lang==='en'?'Open my workspace':'Ouvrir mon espace',url:`${process.env.SITE_URL||''}/`,theme:profile.theme||'dark',boardStyle:profile.settings?.boardStyle||'green',lang},text:intro});await ref.set({status:'sent',sentAt:FieldValue.serverTimestamp()},{merge:true});return json(200,{ok:true});}
+    try{await sendEmail({to:decoded.email,name:profile.displayName||decoded.email.split('@')[0],subject:title,templateData:{name:profile.displayName||decoded.email.split('@')[0],title,intro,cta:lang==='en'?'Open my workspace':'Ouvrir mon espace',url:`${siteBase(process.env, req)}/`,theme:profile.theme||'dark',boardStyle:profile.settings?.boardStyle||'green',lang},text:intro});await ref.set({status:'sent',sentAt:FieldValue.serverTimestamp()},{merge:true});return json(200,{ok:true});}
     catch(e){await ref.set({status:'failed',error:String(e.message).slice(0,300),failedAt:FieldValue.serverTimestamp()},{merge:true});console.error('welcome email',e.message);return json(502,{error:'E-mail de bienvenue non envoyé.'});}
   }catch(e){if(e instanceof ConfigError)return json(503,{error:'Firebase Admin non configuré.'});console.error('sendpulse-event',e);return json(500,{error:'Impossible d’envoyer cet e-mail.'})}
 };
