@@ -39,14 +39,14 @@ export default async req => {
   await step('email_expediteur', async () => {
     const f = fromAddress(env);
     if (!f.email) return 'PROBLÈME — EMAIL_FROM manquant';
-    if (FREE_MAIL.test(f.email)) return `PROBLÈME — ${f.email} est une adresse gratuite (Gmail/Outlook/Yahoo…) : tes e-mails iront en spam. Utilise une adresse de TON domaine (ex. no-reply@tondomaine.com) et vérifie ce domaine chez le prestataire.`;
+    if (FREE_MAIL.test(f.email)) return `PROBLÈME — ${f.email} est une adresse gratuite (Gmail/Outlook/Yahoo…) : tu risques des problèmes d’authentification et de délivrabilité. Utilise une adresse de TON domaine (ex. no-reply@tondomaine.com) et vérifie ce domaine chez le prestataire.`;
     return `OK (${f.email})`;
   });
   await step('email_identifiants', async () => checkProvider(env));
   await step('desinscription_un_clic', async () => {
     const u = unsubscribeUrl('test', env);
     if (!u) return 'PROBLÈME — SITE_URL ou MARKETING_UNSUBSCRIBE_SECRET manquant : lien de désinscription impossible';
-    return activeProvider(env) === 'sendpulse' ? 'Lien de désinscription présent dans le corps HTML/texte ; l’API SMTP SendPulse utilisée ici ne transmet pas les en-têtes List-Unsubscribe.' : 'OK (en-têtes List-Unsubscribe ajoutés aux promotions)';
+    return activeProvider(env) === 'sendpulse' ? 'Lien OK, mais SendPulse n’accepte pas l’en-tête « un clic » (Resend, Postmark ou Brevo le permettent)' : 'OK (en-têtes List-Unsubscribe ajoutés aux promotions)';
   });
   const to = url.searchParams.get('sendTo');
   if (to) await step('envoi_email_test', async () => {

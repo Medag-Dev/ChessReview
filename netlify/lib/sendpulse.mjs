@@ -71,13 +71,10 @@ export async function sendEmail({ to, name, subject, html, text = '', templateDa
     subject, from: { name: env.EMAIL_FROM_NAME || env.SENDPULSE_FROM_NAME || 'ChessReview', email: fromEmail },
     to: [{ email: to, name: name || to }]
   };
-  if (env.SENDPULSE_USE_TEMPLATE === 'true' && env.SENDPULSE_TEMPLATE_ID && templateData) {
-    email.template = { id: /^\d+$/.test(String(env.SENDPULSE_TEMPLATE_ID)) ? Number(env.SENDPULSE_TEMPLATE_ID) : env.SENDPULSE_TEMPLATE_ID, variables: sendPulseTemplateVariables(templateData) };
-  } else {
-    const data = templateData || { name, title: subject, intro: text, url: env.SITE_URL || env.URL };
-    email.html = Buffer.from(html || emailHtml(data), 'utf8').toString('base64');
-    email.text = text || emailText(data);
-  }
+  // Le modèle HTML est généré par ChessReview : aucun modèle SendPulse externe n'est requis.
+  const mailData = templateData || { name, title: subject, intro: text, url: env.SITE_URL || env.URL };
+  email.html = Buffer.from(html || emailHtml(mailData), 'utf8').toString('base64');
+  email.text = text || emailText(mailData);
   const post = tk => fetch('https://api.sendpulse.com/smtp/emails', { method:'POST', headers:{ Authorization:`Bearer ${tk}`, 'Content-Type':'application/json' }, body:JSON.stringify({ email }) });
   let res = await post(token);
   // Clé API refusée (401) : on retente avec l'authentification OAuth (ID + secret API SendPulse) si elle est configurée.

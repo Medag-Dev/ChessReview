@@ -5,7 +5,7 @@ import { buildMail, sendMail, profileCtx, unsubscribeUrl } from '../lib/mailer.m
 import { configProblem } from '../lib/provider.mjs';
 
 // POST /.netlify/functions/admin-announce  (réservé à ADMIN_EMAILS)
-//  { action:'preview'|'test'|'send', kind:'announcement'|'promotion', subject, title, message, cta, url, code, validUntil, audience:'consented_all'|'consented_free'|'consented_paid', annId, cursor }
+//  { action:'preview'|'test'|'send', kind:'announcement'|'promotion', subject, title, message, cta, url, code, validUntil, audience:'all'|'free'|'paid', annId, cursor }
 // 'send' traite 25 comptes par appel (limite de temps Netlify) ; l'interface rappelle avec `nextCursor` jusqu'à `done`.
 const PAGE = 25, PARALLEL = 5;
 const clip = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -43,6 +43,7 @@ export default async req => {
     }
     const problem = configProblem(env);
     if (problem) return json(503, { error: problem });
+    if (!env.MARKETING_UNSUBSCRIBE_SECRET) return json(503, { error: 'MARKETING_UNSUBSCRIBE_SECRET doit être configuré avant tout envoi de campagne.' });
 
     if (action === 'test') {
       const snap = await db.collection('users').doc(decoded.uid).get();
@@ -54,7 +55,7 @@ export default async req => {
     // action === 'send'
     const annId = String(b.annId || '');
     if (!/^[a-z0-9]{8,40}$/.test(annId)) return json(400, { error: 'Identifiant d’annonce invalide.' });
-    const audience = ['consented_all', 'consented_free', 'consented_paid'].includes(b.audience) ? b.audience : 'consented_all';
+    const audience = ['all', 'free', 'paid'].includes(b.audience) ? b.audience : 'all';
     const cursor = clip(b.cursor, 4000) || undefined;
     const page = await auth.listUsers(PAGE, cursor);
     const docs = page.users.length ? await db.getAll(...page.users.map(u => db.collection('users').doc(u.uid))) : [];
@@ -66,30 +67,22 @@ export default async req => {
     for (const u of page.users) {
       const p = profiles.get(u.uid) || {}, sub = p.subscription || {};
       const paid = ['basic', 'premium'].includes(sub.plan) && sub.status === 'active' && (!sub.expiresAt?.toMillis || sub.expiresAt.toMillis() > now);
-      const consent = p.settings?.marketingConsent === true;
-      if (!u.email || u.disabled || !consent || (audience === 'consented_free' && paid) || (audience === 'consented_paid' && !paid)) { skipped++; continue; }
+      if (!u.email || u.disabled || p.settings?.marketingConsent !== true || (audience === 'free' && paid) || (audience === 'paid' && !paid)) { skipped++; continue; }
       targets.push({ u, p });
     }
     await pool(targets, PARALLEL, async ({ u, p }) => {
       const ev = db.collection('emailEvents').doc(`${annId}_${u.uid}`);
-      const claimed = await db.runTransaction(async tx => {
-        const snap = await tx.get(ev), current = snap.exists ? snap.data() : {};
-        if (current.status === 'sent') return false;
-        const stamp = current.updatedAt?.toMillis?.() || current.createdAt?.toMillis?.() || 0;
-        if (current.status === 'sending' && Date.now() - stamp < 10 * 60 * 1000) return false;
-        tx.set(ev, { uid: u.uid, event: kind, annId, status: 'sending', attempts: Number(current.attempts || 0) + 1, createdAt: current.createdAt || FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-        return true;
-      });
-      if (!claimed) { skipped++; return; }
+      try { await ev.create({ uid: u.uid, event: kind, annId, status: 'sending', createdAt: FieldValue.serverTimestamp() }); }
+      catch { skipped++; return; } // déjà traité (reprise après coupure)
       try {
         await sendMail(kind, profileCtx(p, { ...c, to: u.email, base, unsubscribe: unsubscribeUrl(u.uid, env) }), env);
-        await ev.set({ status: 'sent', sentAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), error: FieldValue.delete() }, { merge: true }); sent++;
+        await ev.set({ status: 'sent', sentAt: FieldValue.serverTimestamp() }, { merge: true }); sent++;
       } catch (e) {
         failed++; if (errors.length < 3) errors.push(String(e.message).slice(0, 160));
-        await ev.set({ status: 'failed', error: String(e.message).slice(0, 250), updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+        await ev.delete().catch(() => {}); // permet de relancer ce destinataire plus tard
       }
     });
-    await db.collection('announcements').doc(annId).set({ kind, subject: c.subject, title: c.title, audience, consentRequired: true, by: decoded.email, updatedAt: FieldValue.serverTimestamp(), sent: FieldValue.increment(sent), failed: FieldValue.increment(failed), skipped: FieldValue.increment(skipped) }, { merge: true });
+    await db.collection('announcements').doc(annId).set({ kind, subject: c.subject, title: c.title, audience, by: decoded.email, updatedAt: FieldValue.serverTimestamp(), sent: FieldValue.increment(sent), failed: FieldValue.increment(failed), skipped: FieldValue.increment(skipped) }, { merge: true });
     return json(200, { sent, failed, skipped, errors, nextCursor: page.pageToken || null, done: !page.pageToken });
   } catch (e) {
     if (e instanceof ConfigError) return json(503, { error: e.message });

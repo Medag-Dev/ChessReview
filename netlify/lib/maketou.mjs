@@ -25,7 +25,7 @@ export function verifyCartSignature(body, header, publicKeyPem, nowMs = Date.now
   const timestamp = String(header || '').match(/t=(\d+)/)?.[1];
   const signature = String(header || '').match(/v1=([^,]+)/)?.[1];
   if (!timestamp || !signature || !publicKeyPem) return false;
-  if (Math.floor(nowMs / 1000) - Number(timestamp) > 300) return false;
+  if (Math.abs(Math.floor(nowMs / 1000) - Number(timestamp)) > 300) return false;
   try {
     return crypto.verify(null, Buffer.from(`${timestamp}.${canonicalJson(body)}`),
       crypto.createPublicKey(publicKeyPem), Buffer.from(signature, 'base64'));

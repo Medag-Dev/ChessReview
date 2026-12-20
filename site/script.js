@@ -580,7 +580,7 @@ function showPlans({ blocking = false } = {}) {
   document.body.append(overlay);
 }
 // La sélection de l'offre ouvre notre page de paiement dédiée (prix en USD,
-// récapitulatif clair et choix du moyen de paiement), puis Maketou prend le relais.
+// récapitulatif clair), puis le checkout Maketou propose les moyens de paiement disponibles.
 function startMaketouCheckout(plan, button) {
   if (!['basic', 'premium'].includes(plan) || !auth.currentUser) return;
   const url = new URL('payment.html', location.href);
@@ -2541,7 +2541,12 @@ function openGame(id) {
   navigate('analysis');
   refreshView({ summary: true, list: true });
   $('#start-analysis').disabled = !state.verboseMoves.length;
-  $('#start-analysis').textContent = saved ? 'Ré-analyser' : 'Lancer le bilan';
+  $('#start-analysis').textContent = saved ? 'Ré-analyser' : 'Préparer le bilan';
+  // Le bilan démarre sans action supplémentaire pour les utilisateurs peu habitués.
+  if (!saved && state.verboseMoves.length) {
+    setEngineStatus('Préparation automatique du bilan…', true, 0);
+    requestAnimationFrame(() => { if (state.currentGame === game && !state.engineBusy) void analyseCurrentGame(); });
+  }
 }
 
 function positionAt(ply) {
@@ -3005,7 +3010,8 @@ function renderMoveList() {
     return `<div class="move-branch-box"><span class="move-branch-label">Variante</span>${bBtns}</div>`;
   };
   container.innerHTML = rows.map(row => `<div class="move-row"><span class="move-number">${row.number}</span>${button(row.white)}${button(row.black)}</div>${branchMarkup(row)}`).join('');
-  container.querySelector('.move-button.active, .move-branch-btn.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // Ne pas appeler scrollIntoView ici : sur mobile cela déplace toute la page
+  // et fait perdre l'échiquier. La liste reste librement défilable par l'utilisateur.
 }
 
 function evalGraphMarkup() {
@@ -3239,12 +3245,12 @@ async function sendWelcomeNotification() {
 function showPreferencesOnboarding() {
   if (!state.user || $('#preferences-onboarding')) return;
   const overlay=document.createElement('div'); overlay.id='preferences-onboarding'; overlay.className='plans-overlay'; overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-modal','true');
-  overlay.innerHTML=`<div class="plans-dialog preferences-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div><h2>Personnalise ton espace</h2><p>Choisis ton expérience. Tu pourras modifier ces préférences à tout moment.</p><div class="preferences-grid"><label>Thème<select id="onboard-theme"><option value="dark">Sombre</option><option value="light">Clair</option></select></label><label>Langue<select id="onboard-lang"><option value="fr">Français</option><option value="en">English</option></select></label><label>Style d’échiquier<select id="onboard-board"><option value="wood-dark">Bois foncé</option><option value="walnut">Noyer</option><option value="green">Vert classique</option><option value="obsidian">Obsidienne</option><option value="classic">Classique</option></select></label><label>Où as-tu découvert ChessReview ?<select id="onboard-source"><option value="">Choisir…</option><option value="google">Google</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></label></div><button class="button button-primary" id="onboard-save">Enregistrer et continuer</button></div>`;
+  overlay.innerHTML=`<div class="plans-dialog preferences-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div><h2>Personnalise ton espace</h2><p>Choisis ton expérience. Tu pourras modifier ces préférences à tout moment.</p><div class="preferences-grid"><label>Thème<select id="onboard-theme"><option value="dark">Sombre</option><option value="light">Clair</option></select></label><label>Langue<select id="onboard-lang"><option value="fr">Français</option><option value="en">English</option></select></label><label>Style d’échiquier<select id="onboard-board"><option value="wood-dark">Bois foncé</option><option value="walnut">Noyer</option><option value="green">Vert classique</option><option value="obsidian">Obsidienne</option><option value="classic">Classique</option></select></label><label>Où as-tu découvert ChessReview ?<select id="onboard-source"><option value="">Choisir…</option><option value="google">Google</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></label></div><label class="onboard-marketing-consent"><input id="onboard-marketing-consent" type="checkbox"><span>Je souhaite recevoir les actualités et offres ChessReview par e-mail. Je pourrai me désinscrire à tout moment.</span></label><button class="button button-primary" id="onboard-save">Enregistrer et continuer</button></div>`;
   document.body.append(overlay);
   $('#onboard-theme').value=state.theme||'dark'; $('#onboard-lang').value=getLang(); $('#onboard-board').value=state.settings.boardStyle||'wood-dark';
   $('#onboard-save').addEventListener('click',async()=>{
     const button=$('#onboard-save');setBusy(button,true,'Enregistrement…');
-    state.theme=$('#onboard-theme').value; state.settings.boardStyle=$('#onboard-board').value; state.settings.lang=$('#onboard-lang').value; state.settings.acquisitionSource=$('#onboard-source').value; state.settings.onboardingCompleted=true;
+    state.theme=$('#onboard-theme').value; state.settings.boardStyle=$('#onboard-board').value; state.settings.lang=$('#onboard-lang').value; state.settings.acquisitionSource=$('#onboard-source').value; state.settings.marketingConsent=$('#onboard-marketing-consent')?.checked===true; state.settings.onboardingCompleted=true;
     try { setLang(state.settings.lang); applySettings(); await saveProfile({theme:state.theme,settings:state.settings}); overlay.remove(); toast('Préférences enregistrées.'); if(state.pendingWelcome){state.pendingWelcome=false;void sendWelcomeNotification();} }
     catch { toast('Impossible de sauvegarder les préférences. Réessaie.','error'); setBusy(button,false); }
   });
@@ -3288,7 +3294,7 @@ $('#ann-test')?.addEventListener('click', async e => {
 });
 $('#ann-send')?.addEventListener('click', async e => {
   const v = annVals(); if (!annValid(v)) return;
-  const label = { consented_all: 'tous les utilisateurs ayant accepté les e-mails marketing', consented_free: 'les utilisateurs gratuits ayant accepté', consented_paid: 'les abonnés ayant accepté' }[v.audience];
+  const label = { all: 'TOUS les utilisateurs', free: 'les utilisateurs SANS abonnement', paid: 'les utilisateurs ABONNÉS' }[v.audience];
   if (!confirm(`Envoyer cette annonce à ${label} ?\nCette action est définitive.`)) return;
   const btn = e.currentTarget, status = $('#ann-status'); setBusy(btn, true, 'Envoi…');
   const annId = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('') + Date.now().toString(36);
@@ -3322,7 +3328,26 @@ $('#admin-users-body')?.addEventListener('click', async e => {
 /* Export vidéo Premium : rendu local de l'échiquier, encodage WebM puis conversion MP4 à la demande. */
 function premiumVideoAllowed() { if (state.access?.plan === 'premium' && state.access?.active) return true; showPlans(); toast('L’export vidéo MP4 est réservé à Premium.', 'error'); return false; }
 const sleepVideo = ms => new Promise(resolve => setTimeout(resolve, ms));
-function drawChessVideoFrame(ctx, chess, index, total, headers, boardStyle = 'green') {
+function presentVideoDownload(blob, filename, formatLabel) {
+  const url = URL.createObjectURL(blob);
+  document.getElementById('video-download-dialog')?.remove();
+  const overlay = document.createElement('div'); overlay.id = 'video-download-dialog'; overlay.className = 'plans-overlay';
+  overlay.innerHTML = `<section class="plans-dialog video-download-dialog" role="dialog" aria-modal="true" aria-labelledby="video-download-title"><button type="button" class="video-download-close" aria-label="Fermer">×</button><span class="video-kicker">CHESSREVIEW · EXPORT VIDÉO</span><h2 id="video-download-title">Ta vidéo est prête</h2><p>Vérifie l’aperçu, puis appuie sur le bouton pour télécharger le fichier ${formatLabel}. Ton navigateur peut te demander d’autoriser le téléchargement.</p><video controls playsinline preload="metadata" src="${url}"></video><a class="button button-primary video-download-link" href="${url}" download="${filename}"><i class="fa-solid fa-download"></i> Télécharger ${formatLabel}</a></section>`;
+  document.body.append(overlay);
+  const close = () => { overlay.remove(); URL.revokeObjectURL(url); };
+  overlay.querySelector('.video-download-close').addEventListener('click', close);
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+}
+async function loadVideoPieceImages() {
+  const images = {};
+  const keys = ['wk','wq','wr','wb','wn','wp','bk','bq','br','bb','bn','bp'];
+  await Promise.all(keys.map(key => new Promise(resolve => {
+    const img = new Image(); img.onload = () => { images[key] = img; resolve(); };
+    img.onerror = () => resolve(); img.src = `images/pieces/${key}.svg`;
+  })));
+  return images;
+}
+function drawChessVideoFrame(ctx, chess, index, total, headers, boardStyle = 'green', lastMove = null, analysisItem = null, flipped = false, pieceImages = {}) {
   const W = 1280, H = 720, boardX = 58, boardY = 40, size = 640, cell = 80;
   ctx.fillStyle = '#101811'; ctx.fillRect(0,0,W,H);
   const grad = ctx.createLinearGradient(0,0,W,H); grad.addColorStop(0,'#1c2b20'); grad.addColorStop(1,'#0b100d'); ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
@@ -3335,47 +3360,91 @@ function drawChessVideoFrame(ctx, chess, index, total, headers, boardStyle = 'gr
   const squares=palette[boardStyle]||palette.green;
   for(let r=0;r<8;r++) for(let c=0;c<8;c++) {
     const x=boardX+c*cell,y=boardY+r*cell; ctx.fillStyle=(r+c)%2===0?squares[0]:squares[1]; ctx.fillRect(x,y,cell,cell);
-    const piece=board[r][c]; if(piece){ const glyphs={wk:'♔',wq:'♕',wr:'♖',wb:'♗',wn:'♘',wp:'♙',bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'}; const g=glyphs[piece.color+piece.type]; ctx.font='66px "DejaVu Sans",serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=piece.color==='w'?'#fffdf2':'#171b18'; ctx.shadowColor=piece.color==='w'?'#202020':'#ffffff'; ctx.shadowBlur=2; ctx.fillText(g,x+40,y+42); ctx.shadowBlur=0; }
+    const sourceR=flipped?7-r:r, sourceC=flipped?7-c:c;
+    const squareName='abcdefgh'[sourceC]+String(8-sourceR); if(lastMove && (squareName===lastMove.from || squareName===lastMove.to)){ctx.fillStyle=squareName===lastMove.to?'#b8d96b99':'#e8d66b66';ctx.fillRect(x,y,cell,cell);}
+    const piece=board[sourceR][sourceC]; if(piece){ const key=piece.color+piece.type, img=pieceImages[key]; if(img) ctx.drawImage(img,x+5,y+5,70,70); else { const glyphs={wk:'♔',wq:'♕',wr:'♖',wb:'♗',wn:'♘',wp:'♙',bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'}; ctx.font='66px "DejaVu Sans",serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=piece.color==='w'?'#fffdf2':'#171b18'; ctx.shadowColor=piece.color==='w'?'#202020':'#ffffff'; ctx.shadowBlur=2; ctx.fillText(glyphs[key],x+40,y+42); ctx.shadowBlur=0; } }
   }
-  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.fillStyle='#c8d6c2'; ctx.font='20px Arial'; ctx.fillText(`Coup ${index} / ${total}`,770,380);
-  ctx.fillStyle='#263c2a'; ctx.fillRect(770,410,420,12); ctx.fillStyle='#9bd56e'; ctx.fillRect(770,410,420*(index/Math.max(1,total)),12);
+  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.fillStyle='#c8d6c2'; ctx.font='20px Arial'; ctx.fillText(`Coup ${index} / ${total}`,770,360);
+  if(lastMove?.san){ctx.fillStyle='#eff7e9';ctx.font='700 30px Arial';ctx.fillText(lastMove.san,770,410);}
+  if(analysisItem?.cls){ctx.fillStyle='#b9dc9b';ctx.font='18px Arial';ctx.fillText(`Analyse : ${CLASSES[analysisItem.cls]?.label || analysisItem.cls}`,770,450);}
+  if(analysisItem?.bestSan && analysisItem.bestSan!==analysisItem.san){ctx.fillStyle='#aebfa8';ctx.font='16px Arial';ctx.fillText(`Meilleur coup : ${analysisItem.bestSan}`,770,475);}
+  ctx.fillStyle='#263c2a'; ctx.fillRect(770,520,420,12); ctx.fillStyle='#9bd56e'; ctx.fillRect(770,520,420*(index/Math.max(1,total)),12);
   ctx.fillStyle='#8b9b86'; ctx.font='16px Arial'; ctx.fillText('ChessReview · Analyse tes parties autrement',770,665);
 }
-async function exportGameMp4(game) {
+async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   if (!premiumVideoAllowed()) return;
   if (!game?.pgn) return toast('Le PGN de cette partie est indisponible.', 'error');
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return toast('Ton navigateur ne prend pas en charge l’enregistrement vidéo.', 'error');
-  const canvas=document.createElement('canvas'); canvas.width=1280; canvas.height=720; const ctx=canvas.getContext('2d');
-  const parser=new Chess(); let loaded=false; try { loaded=parser.loadPgn(game.pgn); } catch {}
-  if (loaded===false) return toast('Impossible de lire le PGN de cette partie.', 'error');
-  const headers=parser.getHeaders?.() || {}; const moves=parser.history();
+  const parser = new Chess(); let loaded = false;
+  try { loaded = parser.loadPgn(game.pgn); } catch {}
+  if (loaded === false) return toast('Impossible de lire le PGN de cette partie.', 'error');
+  const headers = parser.getHeaders?.() || {}, moves = parser.history({ verbose: true });
   if (!moves.length) return toast('Cette partie ne contient aucun coup à exporter.', 'error');
-  const recorderChess=new Chess(); if(headers.FEN) { try { recorderChess.load(headers.FEN); } catch {} }
-  const stream=canvas.captureStream(30); const chunks=[];
-  const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
-  if(!mime){stream.getTracks().forEach(t=>t.stop());return toast('Ce navigateur ne propose pas de format vidéo compatible.','error');}
-  let recorder; try { recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:4500000}); } catch { stream.getTracks().forEach(t=>t.stop()); return toast('Impossible de démarrer l’enregistrement vidéo sur ce navigateur.','error'); }
-  recorder.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data)};
-  const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(new Error('Enregistrement vidéo interrompu.'));});
-  recorder.start(250); drawChessVideoFrame(ctx,recorderChess,0,moves.length,headers,state.settings.boardStyle); await sleepVideo(700);
-  for(let i=0;i<moves.length;i++) { recorderChess.move(moves[i]); drawChessVideoFrame(ctx,recorderChess,i+1,moves.length,headers,state.settings.boardStyle); await sleepVideo(150); }
-  await sleepVideo(500); recorder.stop(); await stopped; stream.getTracks().forEach(t=>t.stop());
-  const webm=new Blob(chunks,{type:'video/webm'}); toast('Vidéo créée. Conversion MP4 en cours…');
+  const pieceImages = await loadVideoPieceImages();
+  const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720;
+  const ctx = canvas.getContext('2d'); if (!ctx) return toast('Canvas vidéo indisponible.', 'error');
+  const recorderChess = new Chess();
+  if (headers.FEN) { try { recorderChess.load(headers.FEN); } catch { return toast('Position de départ PGN invalide.', 'error'); } }
+  const stream = canvas.captureStream(30), chunks = [];
+  const mime = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+  if (!mime) { stream.getTracks().forEach(t => t.stop()); return toast('Format vidéo non pris en charge par ce navigateur.', 'error'); }
+  let recorder;
+  try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 5000000 }); }
+  catch { stream.getTracks().forEach(t => t.stop()); return toast('Impossible de démarrer l’enregistrement vidéo.', 'error'); }
+  recorder.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+  const stopped = new Promise((resolve, reject) => { recorder.onstop = resolve; recorder.onerror = () => reject(new Error('Enregistrement vidéo interrompu.')); });
+  const username = (activeChessAccount()?.username || '').toLowerCase();
+  const flipped = !!(state.settings.autoOrientation && username && String(game.black || '').toLowerCase() === username);
+  const frame = (i, move = null) => drawChessVideoFrame(ctx, recorderChess, i, moves.length, headers, state.settings.boardStyle, move, game.analysis?.[i-1] || null, flipped, pieceImages);
+  const waitMs = 2000; // deux secondes lisibles entre chaque demi-coup
+  const oldLabel = triggerButton?.textContent;
+  const setProgress = (i, phase = 'Enregistrement') => { if(triggerButton){triggerButton.disabled=true;triggerButton.textContent=`${phase} · ${i}/${moves.length}`;} };
+  try {
+    recorder.start(500); frame(0); await sleepVideo(1200);
+    for (let i = 0; i < moves.length; i++) {
+      const move = recorderChess.move(moves[i].san);
+      if (!move) throw new Error(`Coup ${i+1} illisible pendant l’export.`);
+      frame(i+1, move); setProgress(i+1); await sleepVideo(waitMs);
+    }
+    await sleepVideo(1200); recorder.stop(); await stopped;
+  } catch (e) {
+    if (recorder.state !== 'inactive') recorder.stop();
+    stream.getTracks().forEach(t => t.stop());
+    if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';}
+    console.error('Video recording:', e); return toast(e.message || 'Échec de la création vidéo.', 'error');
+  }
+  stream.getTracks().forEach(t => t.stop());
+  const webm = new Blob(chunks, { type: mime });
+  if (!webm.size) { if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';} return toast('La vidéo générée est vide.', 'error'); }
+  toast('Animation terminée. Préparation du fichier MP4…');
   try {
     const { FFmpeg } = await import('https://esm.sh/@ffmpeg/ffmpeg@0.12.10');
     const { toBlobURL } = await import('https://esm.sh/@ffmpeg/util@0.12.1');
-    const ffmpeg=new FFmpeg(); const base='https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
-    await ffmpeg.load({coreURL:await toBlobURL(`${base}/ffmpeg-core.js`,'text/javascript'),wasmURL:await toBlobURL(`${base}/ffmpeg-core.wasm`,'application/wasm')});
-    await ffmpeg.writeFile('input.webm',new Uint8Array(await webm.arrayBuffer()));
-    const result=await ffmpeg.exec(['-i','input.webm','-an','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-movflags','+faststart','output.mp4']);
-    if(result!==0) throw new Error('Encodeur MP4 indisponible dans ce navigateur.');
-    const mp4=await ffmpeg.readFile('output.mp4'); const blob=new Blob([mp4.buffer],{type:'video/mp4'});
-    const url=URL.createObjectURL(blob),a=document.createElement('a'); a.href=url; a.download=`ChessReview-${(headers.White||'White').replace(/[^a-z0-9_-]/gi,'_')}-vs-${(headers.Black||'Black').replace(/[^a-z0-9_-]/gi,'_')}.mp4`; a.click(); setTimeout(()=>URL.revokeObjectURL(url),60000); toast('Export MP4 terminé.');
-    await ffmpeg.terminate();
-  } catch(err) { console.error('MP4 export:',err); const url=URL.createObjectURL(webm),a=document.createElement('a');a.href=url;a.download='ChessReview-video.webm';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);toast('Conversion MP4 impossible ici : vidéo WebM téléchargée à la place.','error'); }
+    const ffmpeg = new FFmpeg();
+    ffmpeg.on('progress', ({ progress }) => { if(triggerButton) triggerButton.textContent=`Conversion MP4 · ${Math.round(progress*100)}%`; });
+    const base = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
+    await ffmpeg.load({ coreURL: await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript'), wasmURL: await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm') });
+    await ffmpeg.writeFile('input.webm', new Uint8Array(await webm.arrayBuffer()));
+    const result = await ffmpeg.exec(['-i','input.webm','-an','-c:v','libx264','-preset','ultrafast','-crf','22','-pix_fmt','yuv420p','-movflags','+faststart','output.mp4']);
+    if (result !== 0) throw new Error('Conversion MP4 impossible.');
+    const bytes = await ffmpeg.readFile('output.mp4');
+    const blob = new Blob([bytes], { type: 'video/mp4' });
+    if (!blob.size) throw new Error('Le fichier MP4 est vide.');
+    const filename = `ChessReview-${(headers.White||'Blanc').replace(/[^a-z0-9_-]/gi,'_')}-vs-${(headers.Black||'Noir').replace(/[^a-z0-9_-]/gi,'_')}.mp4`;
+    presentVideoDownload(blob, filename, 'MP4');
+    await ffmpeg.deleteFile('input.webm').catch(()=>{}); await ffmpeg.deleteFile('output.mp4').catch(()=>{}); await ffmpeg.terminate();
+    toast('Vidéo MP4 prête : ouvre l’aperçu puis appuie sur Télécharger.');
+  } catch (err) {
+    console.error('MP4 conversion:', err);
+    // Ne pas présenter un WebM comme un MP4 : l'utilisateur est informé du format de secours.
+    presentVideoDownload(webm, 'ChessReview-video-secours.webm', 'WebM');
+    toast('La conversion MP4 a échoué sur ce navigateur. Une vidéo WebM de secours est prête.', 'error');
+  } finally {
+    if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';}
+  }
 }
-$('#pgn-video-export')?.addEventListener('click',()=>{ const text=$('#pgn-input')?.value?.trim(); if(!text)return toast('Colle ou charge un PGN avant de créer la vidéo.','error'); const parsed=parseGamePgn(text); if(!parsed)return toast('PGN invalide ou sans coups.','error'); exportGameMp4({pgn:text}); });
-$('#games-table-body')?.addEventListener('click',e=>{ const b=e.target.closest('[data-video-game]'); if(!b)return; const game=state.games.find(g=>g.id===b.dataset.videoGame); if(game) void exportGameMp4(game); });
+$('#pgn-video-export')?.addEventListener('click',e=>{ const text=$('#pgn-input')?.value?.trim(); if(!text)return toast('Colle ou charge un PGN avant de créer la vidéo.','error'); const parsed=parseGamePgn(text); if(!parsed)return toast('PGN invalide ou sans coups.','error'); void exportGameMp4({pgn:text},e.currentTarget); });
+$('#games-table-body')?.addEventListener('click',e=>{ const b=e.target.closest('[data-video-game]'); if(!b)return; const game=state.games.find(g=>g.id===b.dataset.videoGame); if(game) void exportGameMp4(game,b); });
 $('#export-all-pgn')?.addEventListener('click',async e=>{
   const button=e.currentTarget; if(!state.user)return; setBusy(button,true,'Chargement de toutes les parties…');
   try {

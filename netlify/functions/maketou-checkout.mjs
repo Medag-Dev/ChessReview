@@ -31,7 +31,6 @@ export default async (req) => {
     const plan = body.plan;
     if (!['basic', 'premium'].includes(plan)) return json(400, { error: 'Offre invalide.' });
     const period = body.period === 'annual' ? 'annual' : 'monthly';
-    const paymentMethod = ['card', 'mobile_money', 'crypto'].includes(body.paymentMethod) ? body.paymentMethod : 'card';
     const currency = String(env.MAKETOU_CURRENCY || 'USD').toUpperCase().slice(0, 3);
     const firstName = String(body.firstName || '').trim().slice(0, 60);
     const lastName = String(body.lastName || '').trim().slice(0, 60);
@@ -64,7 +63,7 @@ export default async (req) => {
           productDocumentId, email: decoded.email, firstName, lastName,
           redirectURL: `${siteUrl}/?payment=return`,
           webhookUrl: `${siteUrl}/.netlify/functions/maketou-webhook?token=${encodeURIComponent(env.MAKETOU_WEBHOOK_TOKEN)}`,
-          meta: { userId: decoded.uid, plan, period, app: 'ChessReview', currency, paymentMethod }
+          meta: { userId: decoded.uid, plan, period, app: 'ChessReview', currency }
         })
       });
     } catch (e) {
@@ -83,7 +82,7 @@ export default async (req) => {
 
     await db.collection('maketouPendingPayments').doc(data.cart.id).set({
       userId: decoded.uid, email: decoded.email, plan, period, productDocumentId,
-      currency, paymentMethod, status: 'pending', createdAt: FieldValue.serverTimestamp()
+      currency, status: 'pending', createdAt: FieldValue.serverTimestamp()
     });
     return json(200, { redirectUrl: paymentUrl.href, cartId: data.cart.id });
   } catch (error) {

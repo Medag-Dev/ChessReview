@@ -30,8 +30,8 @@ export default async (req) => {
       try {
         const cart = await fetchCart(d.id, env);
         const settled = await settleCart({ db, cartId: d.id, cart, env });
-        const mailOk = await notifyPaymentOutcome({ db, auth, cartId: d.id, outcome: settled.outcome, env, base: siteBase(env, req) });
-        results.push({ cartId: d.id, status: cart.status, ...settled, emailRetryNeeded: mailOk === false });
+        await notifyPaymentOutcome({ db, auth, cartId: d.id, outcome: settled.outcome, env, base: siteBase(env, req) });
+        results.push({ cartId: d.id, status: cart.status, ...settled });
       } catch (e) { results.push({ cartId: d.id, error: e.code || 'ERROR' }); }
     }
     const activated = results.some(r => r.outcome === 'activated' || r.outcome === 'already_processed');

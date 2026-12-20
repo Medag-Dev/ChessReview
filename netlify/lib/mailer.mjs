@@ -44,23 +44,9 @@ export { profileCtx, mailConfigured, unsubscribeUrl };
 
 // Après un paiement Maketou : e-mail « paiement confirmé » ou « paiement non abouti », une seule fois par panier.
 export async function notifyPaymentOutcome({ db, auth, cartId, outcome, env = process.env, base }) {
-  const effectiveOutcome = outcome === 'already_processed' ? 'activated' : outcome;
-  if (!['activated', 'payment_failed'].includes(effectiveOutcome) || !mailConfigured(env)) return true;
-  const evRef = db.collection('emailEvents').doc(`${cartId}_${effectiveOutcome}`);
-  // Claim with a lease: sent events stay idempotent; failed/stale sends can be retried on webhook replay.
-  const claim = await db.runTransaction(async tx => {
-    const snap = await tx.get(evRef);
-    const current = snap.exists ? snap.data() : {};
-    if (current.status === 'sent') return false;
-    const updated = current.updatedAt?.toMillis?.() || current.createdAt?.toMillis?.() || 0;
-    if (current.status === 'sending' && Date.now() - updated < 10 * 60 * 1000) return false;
-    tx.set(evRef, {
-      cartId, event: outcome, status: 'sending', attempts: Number(current.attempts || 0) + 1,
-      createdAt: current.createdAt || FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
-    }, { merge: true });
-    return true;
-  });
-  if (!claim) return true;
+  if (!['activated', 'payment_failed'].includes(outcome) || !mailConfigured(env)) return;
+  const evRef = db.collection('emailEvents').doc(`${cartId}_${outcome}`);
+  try { await evRef.create({ cartId, event: outcome, status: 'sending', createdAt: FieldValue.serverTimestamp() }); } catch { return; } // déjà envoyé
   try {
     const p = (await db.collection('maketouPendingPayments').doc(cartId).get()).data() || {};
     const uSnap = await db.collection('users').doc(p.userId).get();
@@ -69,12 +55,10 @@ export async function notifyPaymentOutcome({ db, auth, cartId, outcome, env = pr
     if (!to && p.userId) to = (await auth.getUser(p.userId)).email || '';
     if (!to) throw new Error('Adresse e-mail introuvable.');
     const sub = profile.subscription || {};
-    await sendMail(effectiveOutcome === 'activated' ? 'payment_success' : 'payment_failed', profileCtx(profile, { to, base, plan: p.plan, period: p.period || sub.period, expiresAt: sub.expiresAt }), env);
-    await evRef.set({ status: 'sent', sentAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), error: FieldValue.delete() }, { merge: true });
-    return true;
+    await sendMail(outcome === 'activated' ? 'payment_success' : 'payment_failed', profileCtx(profile, { to, base, plan: p.plan, period: p.period || sub.period, expiresAt: sub.expiresAt }), env);
+    await evRef.set({ status: 'sent', sentAt: FieldValue.serverTimestamp() }, { merge: true });
   } catch (e) {
     console.error('payment email', e.message);
-    await evRef.set({ status: 'failed', error: String(e.message).slice(0, 300), updatedAt: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
-    return false;
+    await evRef.set({ status: 'failed', error: String(e.message).slice(0, 300) }, { merge: true }).catch(() => {});
   }
 }

@@ -9,7 +9,7 @@ export default async req => {
   if (!['GET', 'POST'].includes(req.method)) return new Response('Méthode non autorisée.', { status: 405 });
   const url = new URL(req.url), uid = url.searchParams.get('uid') || '', token = url.searchParams.get('token') || '';
   const secret = process.env.MARKETING_UNSUBSCRIBE_SECRET || '';
-  if (!secret || !uid || !token) return page(400, 'Lien invalide', '<p>Ce lien de désinscription est incomplet ou le secret marketing n’est pas configuré.</p>');
+  if (!secret || !uid || !token) return page(400, 'Lien invalide', '<p>Ce lien de désinscription est incomplet.</p>');
   const expected = createHmac('sha256', secret).update(uid).digest('hex'), a = Buffer.from(token), b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return page(403, 'Lien invalide', '<p>Ce lien de désinscription n’est pas valide.</p>');
 

@@ -95,7 +95,7 @@ function formHtml() {
   return `
     <section class="pay-card pay-form" aria-labelledby="pay-form-title">
       <h2 id="pay-form-title">${escapeHTML(t('Finalise ton paiement'))}</h2>
-      <p class="pay-sub">${escapeHTML(t('Vérifie tes informations puis choisis ton moyen de paiement.'))}</p>
+      <p class="pay-sub">${escapeHTML(t('Vérifie tes informations. Tu choisiras le moyen de paiement disponible directement sur le checkout Maketou.'))}</p>
       <div class="pay-account">
         ${icon('mail')}<span>${escapeHTML(t('Compte'))}</span><b data-no-i18n>${escapeHTML(currentUser?.email || '')}</b>
       </div>
@@ -111,30 +111,9 @@ function formHtml() {
             <input id="pay-last" name="lastName" type="text" autocomplete="family-name" maxlength="60" required value="${escapeHTML(last)}" placeholder="${escapeHTML(t('Ton nom'))}" />
           </label>
         </div>
-        <p class="pay-methods-title">${escapeHTML(t('Moyen de paiement souhaité'))}</p>
-        <div class="pay-methods" role="radiogroup" aria-label="${escapeHTML(t('Moyen de paiement souhaité'))}">
-          <label class="pay-method">
-            <input type="radio" name="paymentMethod" value="card" checked />
-            <span class="pay-method-icon">${icon('card')}</span>
-            <span class="pay-method-copy"><strong>${escapeHTML(t('Carte bancaire'))}</strong><small>${escapeHTML(t('Visa, Mastercard — paiement international en USD'))}</small></span>
-            <span class="pay-method-check" aria-hidden="true"></span>
-          </label>
-          <label class="pay-method">
-            <input type="radio" name="paymentMethod" value="mobile_money" />
-            <span class="pay-method-icon">${icon('mobile')}</span>
-            <span class="pay-method-copy"><strong>${escapeHTML(t('Mobile Money'))}</strong><small>${escapeHTML(t('Orange Money, MTN, Moov, Wave…'))}</small></span>
-            <span class="pay-method-check" aria-hidden="true"></span>
-          </label>
-          <label class="pay-method">
-            <input type="radio" name="paymentMethod" value="crypto" />
-            <span class="pay-method-icon">${icon('crypto')}</span>
-            <span class="pay-method-copy"><strong>${escapeHTML(t('Crypto-monnaie'))}</strong><small>${escapeHTML(t('USDT, USDC, BTC…'))}</small></span>
-            <span class="pay-method-check" aria-hidden="true"></span>
-          </label>
-        </div>
-        <button type="submit" class="pay-submit" id="pay-submit">${escapeHTML(t('Payer'))} ${escapeHTML(price.main)}</button>
+          <button type="submit" class="pay-submit" id="pay-submit">${escapeHTML(t('Payer'))} ${escapeHTML(price.main)}</button>
       </form>
-      <p class="pay-note">${icon('lock')}<span>${escapeHTML(t('Paiement sécurisé par Maketou. Tu seras redirigé vers la page de paiement pour confirmer en dollars US.'))}</span></p>
+      <p class="pay-note">${icon('lock')}<span>${escapeHTML(t('Paiement sécurisé par Maketou. Tu seras redirigé vers le checkout officiel du produit pour choisir le moyen de paiement proposé et confirmer la commande.'))}</span></p>
       <a class="pay-back" href="./">← ${escapeHTML(t('Retour à ChessReview'))}</a>
     </section>`;
 }
@@ -178,7 +157,6 @@ function bindForm() {
     errorSlot.innerHTML = '';
     const firstName = String($('#pay-first')?.value || '').trim();
     const lastName = String($('#pay-last')?.value || '').trim();
-    const paymentMethod = form.querySelector('input[name="paymentMethod"]:checked')?.value || 'card';
     if (!firstName || !lastName) {
       errorSlot.innerHTML = `<p class="pay-error" role="alert">${escapeHTML(t('Renseigne ton prénom et ton nom pour continuer.'))}</p>`;
       (!$('#pay-first')?.value.trim() ? $('#pay-first') : $('#pay-last'))?.focus();
@@ -195,7 +173,7 @@ function bindForm() {
       const response = await fetch('/.netlify/functions/maketou-checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ plan, period, firstName, lastName, paymentMethod })
+        body: JSON.stringify({ plan, period, firstName, lastName })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.redirectUrl) throw new Error(data.error || t('Le paiement n’est pas disponible pour le moment. Réessaie dans un instant.'));
