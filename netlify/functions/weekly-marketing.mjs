@@ -1,6 +1,6 @@
 import { Timestamp, FieldValue } from 'firebase-admin/firestore';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
-import { sendEmail, unsubscribeUrl } from '../lib/sendpulse.mjs';
+import { sendMail, profileCtx, unsubscribeUrl } from '../lib/mailer.mjs';
 
 // Daily UTC job; the per-user timestamp enforces a maximum of one promotional email every 7 days.
 export const config = { schedule: '0 10 * * *' };
@@ -24,21 +24,16 @@ export default async () => {
       if (sent >= 300) break;
       lastUserId = userDoc.id;
       const user = userDoc.data(), settings = user.settings || {}, sub = user.subscription || {};
-      if (settings.marketingConsent !== true) { skipped++; continue; }
+      if (user.marketingUnsubscribedAt) { skipped++; continue; } // seul le désabonnement explicite (lien dans l'e-mail) exclut un compte
       const active = ['basic', 'premium'].includes(sub.plan) && sub.status === 'active' && (!sub.expiresAt?.toMillis || sub.expiresAt.toMillis() > now);
       if (active) { skipped++; continue; }
       const last = user.marketingLastSentAt?.toMillis?.() || 0;
       if (last && now - last < 7 * 86400000) { skipped++; continue; }
       const email = String(user.email || '').trim();
       if (!email) { skipped++; continue; }
-      const lang = settings.lang === 'en' ? 'en' : 'fr';
-      const name = user.displayName || email.split('@')[0];
-      const content = lang === 'en'
-        ? { subject: 'Your next chess improvement starts with ChessReview', title: 'Ready to level up?', intro: 'Your ChessReview space is waiting. Review your games, discover your recurring mistakes and unlock Premium tools such as animated PGN-to-MP4 exports.', cta: 'Explore Premium', footer: 'You receive this email because you opted in to ChessReview updates. You can unsubscribe at any time.' }
-        : { subject: 'Prêt à passer au niveau supérieur ?', title: 'Tes progrès commencent ici.', intro: 'Ton espace ChessReview t’attend. Analyse tes parties, repère tes erreurs récurrentes et découvre les outils Premium, dont l’export animé de PGN en vidéo MP4.', cta: 'Découvrir Premium', footer: 'Tu reçois cet e-mail car tu as accepté les nouveautés ChessReview. Tu peux te désabonner à tout moment.' };
-      const templateData = { name, title: content.title, intro: content.intro, cta: content.cta, url: `${String(env.SITE_URL || env.URL).replace(/\/+$/, '')}/#settings`, footer: content.footer, theme: user.theme || 'dark', boardStyle: settings.boardStyle || 'green', lang, unsubscribe: unsubscribeUrl(userDoc.id, env) };
+      const base = String(env.SITE_URL || env.URL).replace(/\/+$/, '');
       try {
-        await sendEmail({ to: email, name, subject: content.subject, templateData, text: content.intro }, env);
+        await sendMail('upgrade', profileCtx(user, { to: email, base, unsubscribe: unsubscribeUrl(userDoc.id, env) }), env);
         await userDoc.ref.set({ marketingLastSentAt: Timestamp.now(), marketingLastSentType: 'weekly-upgrade', updatedAt: FieldValue.serverTimestamp() }, { merge: true });
         sent++;
       } catch (error) { failed++; console.error('weekly-marketing send', userDoc.id, error.message); }

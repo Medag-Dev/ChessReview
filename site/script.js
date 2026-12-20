@@ -3190,7 +3190,6 @@ function applySettings() {
   if (legalToggle) legalToggle.checked = state.settings.showLegalMoves !== false;
   const depthSelect = $('#analysis-depth');
   if (depthSelect) depthSelect.value = String(state.settings.analysisDepth || 14);
-  if ($('#marketing-consent')) $('#marketing-consent').checked = !!state.settings.marketingConsent;
   if ($('#acquisition-source')) $('#acquisition-source').value = state.settings.acquisitionSource || '';
   $$('#lang-switch [data-lang-choice]').forEach(b => b.classList.toggle('selected', b.dataset.langChoice === getLang()));
   $$('[data-theme]').forEach(b => b.classList.toggle('selected', b.dataset.theme === state.theme));
@@ -3208,7 +3207,6 @@ async function saveSettings(showToast = true) {
   // Les couleurs viennent du style sélectionné, pour garder des pointeurs lisibles.
   state.settings.autoOrientation = $('#auto-orientation').checked;
   state.settings.showLegalMoves = $('#show-legal-moves') ? $('#show-legal-moves').checked : true;
-  state.settings.marketingConsent = !!$('#marketing-consent')?.checked;
   state.settings.acquisitionSource = $('#acquisition-source')?.value || '';
   state.settings.analysisDepth = 16;
   if (state.currentGame) {
@@ -3239,12 +3237,12 @@ async function sendWelcomeNotification() {
 function showPreferencesOnboarding() {
   if (!state.user || $('#preferences-onboarding')) return;
   const overlay=document.createElement('div'); overlay.id='preferences-onboarding'; overlay.className='plans-overlay'; overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-modal','true');
-  overlay.innerHTML=`<div class="plans-dialog preferences-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div><h2>Personnalise ton espace</h2><p>Choisis ton expérience. Tu pourras modifier ces préférences à tout moment.</p><div class="preferences-grid"><label>Thème<select id="onboard-theme"><option value="dark">Sombre</option><option value="light">Clair</option></select></label><label>Langue<select id="onboard-lang"><option value="fr">Français</option><option value="en">English</option></select></label><label>Style d’échiquier<select id="onboard-board"><option value="wood-dark">Bois foncé</option><option value="walnut">Noyer</option><option value="green">Vert classique</option><option value="obsidian">Obsidienne</option><option value="classic">Classique</option></select></label><label>Où as-tu découvert ChessReview ?<select id="onboard-source"><option value="">Choisir…</option><option value="google">Google</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></label></div><label class="onboard-consent"><input id="onboard-marketing" type="checkbox"> J’accepte de recevoir les nouveautés et offres ChessReview par e-mail (au maximum une fois par semaine).</label><button class="button button-primary" id="onboard-save">Enregistrer et continuer</button></div>`;
+  overlay.innerHTML=`<div class="plans-dialog preferences-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div><h2>Personnalise ton espace</h2><p>Choisis ton expérience. Tu pourras modifier ces préférences à tout moment.</p><div class="preferences-grid"><label>Thème<select id="onboard-theme"><option value="dark">Sombre</option><option value="light">Clair</option></select></label><label>Langue<select id="onboard-lang"><option value="fr">Français</option><option value="en">English</option></select></label><label>Style d’échiquier<select id="onboard-board"><option value="wood-dark">Bois foncé</option><option value="walnut">Noyer</option><option value="green">Vert classique</option><option value="obsidian">Obsidienne</option><option value="classic">Classique</option></select></label><label>Où as-tu découvert ChessReview ?<select id="onboard-source"><option value="">Choisir…</option><option value="google">Google</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></label></div><button class="button button-primary" id="onboard-save">Enregistrer et continuer</button></div>`;
   document.body.append(overlay);
   $('#onboard-theme').value=state.theme||'dark'; $('#onboard-lang').value=getLang(); $('#onboard-board').value=state.settings.boardStyle||'wood-dark';
   $('#onboard-save').addEventListener('click',async()=>{
     const button=$('#onboard-save');setBusy(button,true,'Enregistrement…');
-    state.theme=$('#onboard-theme').value; state.settings.boardStyle=$('#onboard-board').value; state.settings.lang=$('#onboard-lang').value; state.settings.acquisitionSource=$('#onboard-source').value; state.settings.marketingConsent=$('#onboard-marketing').checked; state.settings.onboardingCompleted=true;
+    state.theme=$('#onboard-theme').value; state.settings.boardStyle=$('#onboard-board').value; state.settings.lang=$('#onboard-lang').value; state.settings.acquisitionSource=$('#onboard-source').value; state.settings.onboardingCompleted=true;
     try { setLang(state.settings.lang); applySettings(); await saveProfile({theme:state.theme,settings:state.settings}); overlay.remove(); toast('Préférences enregistrées.'); if(state.pendingWelcome){state.pendingWelcome=false;void sendWelcomeNotification();} }
     catch { toast('Impossible de sauvegarder les préférences. Réessaie.','error'); setBusy(button,false); }
   });
@@ -3274,6 +3272,39 @@ function renderAdminUsers() {
   if (!users.length) { body.innerHTML = '<tr><td colspan="5" class="table-empty">Aucun utilisateur trouvé.</td></tr>'; return; }
   body.innerHTML = users.map(u => `<tr><td><strong>${escapeHTML(u.displayName || 'Joueur')}</strong>${u.isAdmin ? ' <span class="badge">Admin</span>' : ''}<br><small>${escapeHTML(u.email || u.uid)}</small></td><td>${escapeHTML(u.subscription?.plan || 'Gratuit / essai')}</td><td>${u.subscription?.expiresAt ? safeDate(u.subscription.expiresAt) : '—'}</td><td>${escapeHTML(u.settings?.acquisitionSource || '—')}</td><td><div class="admin-grant-controls"><select data-admin-plan="${escapeHTML(u.uid)}"><option value="premium">Premium gratuit</option><option value="basic">Basic gratuit</option><option value="free">Retirer l’abonnement</option></select><input data-admin-days="${escapeHTML(u.uid)}" type="number" min="1" max="3650" value="30" aria-label="Durée en jours"><button class="button button-primary" data-admin-grant="${escapeHTML(u.uid)}">Appliquer</button></div></td></tr>`).join('');
 }
+
+// ===== Annonces e-mail (administrateur) =====
+const annVals = () => ({ subject: $('#ann-subject').value.trim(), title: $('#ann-title').value.trim(), message: $('#ann-message').value.trim(), cta: $('#ann-cta').value.trim(), url: $('#ann-url').value.trim(), audience: $('#ann-audience').value });
+function annValid(v) { if (!v.subject || !v.title || !v.message) { toast('Objet, titre et message sont obligatoires.', 'error'); return false; } return true; }
+$('#ann-preview')?.addEventListener('click', async e => {
+  const v = annVals(); if (!annValid(v)) return; const btn = e.currentTarget; setBusy(btn, true, 'Aperçu…');
+  try { const r = await adminRequest('admin-announce', { action: 'preview', ...v }); const f = $('#ann-frame'); f.srcdoc = r.html; f.hidden = false; } catch (err) { toast(err.message, 'error'); } finally { setBusy(btn, false); }
+});
+$('#ann-test')?.addEventListener('click', async e => {
+  const v = annVals(); if (!annValid(v)) return; const btn = e.currentTarget; setBusy(btn, true, 'Envoi…');
+  try { const r = await adminRequest('admin-announce', { action: 'test', ...v }); toast(`Test envoyé à ${r.to}. Vérifie ta boîte (et les spams la première fois).`); } catch (err) { toast(err.message, 'error'); } finally { setBusy(btn, false); }
+});
+$('#ann-send')?.addEventListener('click', async e => {
+  const v = annVals(); if (!annValid(v)) return;
+  const label = { all: 'TOUS les utilisateurs', free: 'les utilisateurs SANS abonnement', paid: 'les utilisateurs ABONNÉS' }[v.audience];
+  if (!confirm(`Envoyer cette annonce à ${label} ?\nCette action est définitive.`)) return;
+  const btn = e.currentTarget, status = $('#ann-status'); setBusy(btn, true, 'Envoi…');
+  const annId = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('') + Date.now().toString(36);
+  let cursor = '', sent = 0, failed = 0, skipped = 0, errors = [], tries = 0;
+  try {
+    for (;;) {
+      try {
+        const r = await adminRequest('admin-announce', { action: 'send', annId, cursor, ...v });
+        tries = 0; sent += r.sent; failed += r.failed; skipped += r.skipped; errors = errors.concat(r.errors || []).slice(0, 3);
+        status.textContent = `Envoi en cours… ${sent} envoyé(s), ${skipped} ignoré(s), ${failed} échec(s).`;
+        if (r.done) break; cursor = r.nextCursor;
+      } catch (err) { if (++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500)); }
+    }
+    status.textContent = `Terminé : ${sent} envoyé(s), ${skipped} ignoré(s) (désinscrits, sans e-mail ou hors cible), ${failed} échec(s).` + (errors.length ? ` Cause : ${errors[0]}` : '');
+    toast(failed ? `Annonce envoyée avec ${failed} échec(s).` : 'Annonce envoyée.', failed ? 'error' : undefined);
+  } catch (err) { status.textContent = `Interrompu après ${sent} envoi(s) : ${err.message}`; toast(err.message, 'error'); }
+  finally { setBusy(btn, false); }
+});
 $('#admin-refresh')?.addEventListener('click', async () => { try { await checkAdminAccess(); toast('Liste administrateur actualisée.'); } catch(e) { toast(e.message,'error'); } });
 $('#admin-search')?.addEventListener('input', renderAdminUsers);
 $('#admin-load-more')?.addEventListener('click', async e=>{if(!adminNextCursor)return;const button=e.currentTarget;setBusy(button,true,'Chargement…');try{const data=await adminRequest(`admin-users?cursor=${encodeURIComponent(adminNextCursor)}`);adminUsersCache.push(...(data.users||[]));adminNextCursor=data.nextCursor||null;renderAdminUsers();}catch(err){toast(err.message,'error')}finally{setBusy(button,false)}});

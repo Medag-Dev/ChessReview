@@ -1,7 +1,7 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { json, bearerToken, originAllowed, siteBase, isAdminEmail } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
-import { sendEmail, mailConfigured } from '../lib/sendpulse.mjs';
+import { sendMail, profileCtx, mailConfigured } from '../lib/mailer.mjs';
 
 // POST /.netlify/functions/admin-subscription  (Authorization: Bearer <Firebase ID token>, réservé à ADMIN_EMAILS)
 // Attribue (ou retire) un abonnement et envoie un e-mail SendPulse à l'utilisateur. Le résultat de l'e-mail est renvoyé.
@@ -48,16 +48,7 @@ export default async req => {
         const profile = snap.data();
         const to = authUser.email || profile.email;
         if (!to) throw new Error('Cet utilisateur n’a pas d’adresse e-mail.');
-        const lang = profile.settings?.lang === 'en' ? 'en' : 'fr';
-        const name = profile.displayName || to.split('@')[0];
-        const granted = plan !== 'free';
-        const title = granted
-          ? (lang === 'en' ? 'A complimentary ChessReview plan was granted' : 'Un abonnement ChessReview vous est offert')
-          : (lang === 'en' ? 'Your ChessReview plan was updated' : 'Votre abonnement ChessReview a été modifié');
-        const intro = granted
-          ? (lang === 'en' ? `An administrator granted you ${plan} access for ${days} days.` : `Un administrateur vous a offert l’accès ${plan} pendant ${days} jours.`)
-          : (lang === 'en' ? 'Your complimentary plan has ended. You can subscribe any time from your workspace.' : 'Votre accès offert est terminé. Vous pouvez vous abonner à tout moment depuis votre espace.');
-        await sendEmail({ to, name, subject: title, templateData: { name, title, intro, cta: lang === 'en' ? 'Open ChessReview' : 'Ouvrir ChessReview', url: `${siteBase(env, req)}/#settings`, theme: profile.theme || 'dark', boardStyle: profile.settings?.boardStyle || 'green', lang }, text: intro }, env);
+        await sendMail(plan === 'free' ? 'subscription_removed' : 'subscription_granted', profileCtx(profile, { to, base: siteBase(env, req), plan, days, expiresAt: Date.now() + days * 86400000 }), env);
         email = { sent: true, reason: '' };
       } catch (mailError) {
         console.error('Admin grant email failed:', mailError.message);

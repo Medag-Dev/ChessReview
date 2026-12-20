@@ -1,9 +1,10 @@
 // POST /.netlify/functions/maketou-verify   (Authorization: Bearer <Firebase ID token>)
 // Repli quand le webhook est en retard : relit chez Maketou les paniers EN ATTENTE du compte connecté
 // et active l'abonnement uniquement si le statut réel est "completed". Ne fait confiance à rien venant du navigateur.
-import { json, originAllowed, bearerToken } from '../lib/http.mjs';
+import { json, originAllowed, bearerToken, siteBase } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 import { fetchCart, settleCart } from '../lib/maketou.mjs';
+import { notifyPaymentOutcome } from '../lib/mailer.mjs';
 
 export default async (req) => {
   const env = process.env;
@@ -28,7 +29,9 @@ export default async (req) => {
     for (const d of open) {
       try {
         const cart = await fetchCart(d.id, env);
-        results.push({ cartId: d.id, status: cart.status, ...(await settleCart({ db, cartId: d.id, cart, env })) });
+        const settled = await settleCart({ db, cartId: d.id, cart, env });
+        await notifyPaymentOutcome({ db, auth, cartId: d.id, outcome: settled.outcome, env, base: siteBase(env, req) });
+        results.push({ cartId: d.id, status: cart.status, ...settled });
       } catch (e) { results.push({ cartId: d.id, error: e.code || 'ERROR' }); }
     }
     const activated = results.some(r => r.outcome === 'activated' || r.outcome === 'already_processed');
