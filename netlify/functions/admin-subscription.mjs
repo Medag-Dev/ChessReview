@@ -1,7 +1,8 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { json, bearerToken, originAllowed, siteBase, isAdminEmail } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
-import { sendMail, profileCtx, mailConfigured } from '../lib/mailer.mjs';
+import { sendMail, profileCtx } from '../lib/mailer.mjs';
+import { configProblem } from '../lib/provider.mjs';
 
 // POST /.netlify/functions/admin-subscription  (Authorization: Bearer <Firebase ID token>, réservé à ADMIN_EMAILS)
 // Attribue (ou retire) un abonnement et envoie un e-mail SendPulse à l'utilisateur. Le résultat de l'e-mail est renvoyé.
@@ -41,8 +42,8 @@ export default async req => {
 
     // E-mail à l'utilisateur (attribution ET retrait). Un échec d'e-mail n'annule jamais l'abonnement.
     let email = { sent: false, reason: '' };
-    if (!mailConfigured(env)) {
-      email.reason = 'SendPulse non configuré (SENDPULSE_FROM_EMAIL et SENDPULSE_API_KEY, ou CLIENT_ID + CLIENT_SECRET, manquants dans Netlify).';
+    if (configProblem(env)) {
+      email.reason = configProblem(env);
     } else {
       try {
         const profile = snap.data();

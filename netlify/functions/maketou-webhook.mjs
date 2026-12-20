@@ -42,7 +42,8 @@ export default async (req) => {
       return json(502, { error: 'Vérification auprès de Maketou impossible.' }); // non-2xx => Maketou réessaie
     }
     const { outcome } = await settleCart({ db, cartId, cart, env });
-    await notifyPaymentOutcome({ db, auth, cartId, outcome, env, base: siteBase(env, req) });
+    const mailOk = await notifyPaymentOutcome({ db, auth, cartId, outcome, env, base: siteBase(env, req) });
+    if (mailOk === false) return json(503, { error: 'Paiement traité, mais la notification e-mail doit être retentée.' });
     if (outcome === 'unknown') return json(404, { error: 'Paiement inconnu.' });      // non-2xx => nouvel essai (course possible avec la création)
     if (outcome === 'mismatch') { console.error('Métadonnées du panier incohérentes :', cartId); return json(403, { error: 'Métadonnées incohérentes.' }); }
     return json(outcome === 'pending' ? 202 : 200, { received: true, outcome });

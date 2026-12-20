@@ -1,6 +1,6 @@
 import { json, bearerToken, isAdminEmail } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
-import { mailConfigured } from '../lib/sendpulse.mjs';
+import { mailConfigured, activeProvider } from '../lib/provider.mjs';
 
 const iso = v => { try { const ms = v?.toMillis ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(v)); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; } catch { return null; } };
 
@@ -33,7 +33,7 @@ export default async req => {
         settings: { acquisitionSource: x.settings?.acquisitionSource || '' }
       };
     });
-    return json(200, { users, nextCursor: page.pageToken || null, mailReady: mailConfigured(process.env) });
+    return json(200, { users, nextCursor: page.pageToken || null, mailReady: mailConfigured(process.env), mailProvider: activeProvider(process.env) });
   } catch (e) {
     if (e instanceof ConfigError) return json(503, { error: e.message });
     console.error('admin-users', e);

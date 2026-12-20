@@ -1,7 +1,8 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { json, bearerToken, originAllowed, siteBase } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
-import { sendMail, profileCtx, mailConfigured } from '../lib/mailer.mjs';
+import { sendMail, profileCtx } from '../lib/mailer.mjs';
+import { configProblem } from '../lib/provider.mjs';
 
 // POST /.netlify/functions/sendpulse-event  { event: 'welcome' }  — e-mail de bienvenue, une seule fois par compte.
 export default async req => {
@@ -13,7 +14,7 @@ export default async req => {
     let decoded; try { decoded = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée.' }); }
     if (!decoded.email) return json(400, { error: 'Adresse e-mail manquante.' });
     const body = await req.json().catch(() => ({})); if (body.event !== 'welcome') return json(400, { error: 'Événement non pris en charge.' });
-    if (!mailConfigured(process.env)) return json(503, { error: 'SendPulse non configuré.' });
+    if (configProblem(process.env)) return json(503, { error: configProblem(process.env) });
     const ref = db.collection('emailEvents').doc(`${decoded.uid}_welcome`);
     const claimed = await db.runTransaction(async tx => { const snap = await tx.get(ref); if (snap.exists && ['sent', 'sending'].includes(snap.data().status)) return false; tx.set(ref, { uid: decoded.uid, event: 'welcome', status: 'sending', createdAt: FieldValue.serverTimestamp() }, { merge: true }); return true; });
     if (!claimed) return json(200, { ok: true, duplicate: true });

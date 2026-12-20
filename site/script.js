@@ -3191,6 +3191,7 @@ function applySettings() {
   const depthSelect = $('#analysis-depth');
   if (depthSelect) depthSelect.value = String(state.settings.analysisDepth || 14);
   if ($('#acquisition-source')) $('#acquisition-source').value = state.settings.acquisitionSource || '';
+  if ($('#marketing-consent')) $('#marketing-consent').checked = state.settings.marketingConsent === true;
   $$('#lang-switch [data-lang-choice]').forEach(b => b.classList.toggle('selected', b.dataset.langChoice === getLang()));
   $$('[data-theme]').forEach(b => b.classList.toggle('selected', b.dataset.theme === state.theme));
   $('#theme-toggle').innerHTML = state.theme === 'dark' ? '<i class="fa-regular fa-moon"></i>' : '<i class="fa-regular fa-sun"></i>';
@@ -3208,6 +3209,7 @@ async function saveSettings(showToast = true) {
   state.settings.autoOrientation = $('#auto-orientation').checked;
   state.settings.showLegalMoves = $('#show-legal-moves') ? $('#show-legal-moves').checked : true;
   state.settings.acquisitionSource = $('#acquisition-source')?.value || '';
+  state.settings.marketingConsent = $('#marketing-consent')?.checked === true;
   state.settings.analysisDepth = 16;
   if (state.currentGame) {
     const username = (activeChessAccount()?.username || '').toLowerCase();
@@ -3249,7 +3251,7 @@ function showPreferencesOnboarding() {
 }
 
 /* Administration sécurisée : l'autorisation est toujours vérifiée côté Netlify. */
-let adminUsersCache = []; let adminNextCursor = null; let adminMailReady = true;
+let adminUsersCache = []; let adminNextCursor = null; let adminMailReady = true; let adminMailProvider = '';
 async function adminRequest(path, body = null) {
   if (!auth.currentUser) throw new Error('Connexion requise.');
   const token = await auth.currentUser.getIdToken();
@@ -3260,21 +3262,21 @@ async function adminRequest(path, body = null) {
 }
 async function checkAdminAccess() {
   const nav = $('#admin-nav'); if (!nav || !auth.currentUser) return;
-  try { const data = await adminRequest('admin-users'); nav.classList.remove('hidden'); adminUsersCache = data.users || []; adminNextCursor = data.nextCursor || null; adminMailReady = data.mailReady !== false; renderAdminUsers(); }
+  try { const data = await adminRequest('admin-users'); nav.classList.remove('hidden'); adminUsersCache = data.users || []; adminNextCursor = data.nextCursor || null; adminMailReady = data.mailReady !== false; adminMailProvider = data.mailProvider || ''; renderAdminUsers(); }
   catch (e) { nav.classList.add('hidden'); console.warn('Administration indisponible :', e.message); }
 }
 function renderAdminUsers() {
   const body = $('#admin-users-body'); if (!body) return;
   const term = ($('#admin-search')?.value || '').trim().toLowerCase();
   const users = adminUsersCache.filter(u => `${u.email} ${u.displayName} ${u.uid}`.toLowerCase().includes(term));
-  $('#admin-count').textContent = `${users.length} utilisateur(s) affiché(s)` + (adminMailReady ? '' : ' · ⚠ E-mails SendPulse non configurés (variables Netlify)');
+  $('#admin-count').textContent = `${users.length} utilisateur(s) affiché(s)` + (adminMailReady ? (adminMailProvider ? ` · E-mails via ${adminMailProvider}` : '') : ' · ⚠ E-mails non configurés (variables Netlify)');
   const more=$('#admin-load-more');if(more)more.hidden=!adminNextCursor;
   if (!users.length) { body.innerHTML = '<tr><td colspan="5" class="table-empty">Aucun utilisateur trouvé.</td></tr>'; return; }
   body.innerHTML = users.map(u => `<tr><td><strong>${escapeHTML(u.displayName || 'Joueur')}</strong>${u.isAdmin ? ' <span class="badge">Admin</span>' : ''}<br><small>${escapeHTML(u.email || u.uid)}</small></td><td>${escapeHTML(u.subscription?.plan || 'Gratuit / essai')}</td><td>${u.subscription?.expiresAt ? safeDate(u.subscription.expiresAt) : '—'}</td><td>${escapeHTML(u.settings?.acquisitionSource || '—')}</td><td><div class="admin-grant-controls"><select data-admin-plan="${escapeHTML(u.uid)}"><option value="premium">Premium gratuit</option><option value="basic">Basic gratuit</option><option value="free">Retirer l’abonnement</option></select><input data-admin-days="${escapeHTML(u.uid)}" type="number" min="1" max="3650" value="30" aria-label="Durée en jours"><button class="button button-primary" data-admin-grant="${escapeHTML(u.uid)}">Appliquer</button></div></td></tr>`).join('');
 }
 
 // ===== Annonces e-mail (administrateur) =====
-const annVals = () => ({ subject: $('#ann-subject').value.trim(), title: $('#ann-title').value.trim(), message: $('#ann-message').value.trim(), cta: $('#ann-cta').value.trim(), url: $('#ann-url').value.trim(), audience: $('#ann-audience').value });
+const annVals = () => ({ kind: $('#ann-kind').value, code: $('#ann-code').value.trim(), validUntil: $('#ann-until').value, subject: $('#ann-subject').value.trim(), title: $('#ann-title').value.trim(), message: $('#ann-message').value.trim(), cta: $('#ann-cta').value.trim(), url: $('#ann-url').value.trim(), audience: $('#ann-audience').value });
 function annValid(v) { if (!v.subject || !v.title || !v.message) { toast('Objet, titre et message sont obligatoires.', 'error'); return false; } return true; }
 $('#ann-preview')?.addEventListener('click', async e => {
   const v = annVals(); if (!annValid(v)) return; const btn = e.currentTarget; setBusy(btn, true, 'Aperçu…');
@@ -3286,7 +3288,7 @@ $('#ann-test')?.addEventListener('click', async e => {
 });
 $('#ann-send')?.addEventListener('click', async e => {
   const v = annVals(); if (!annValid(v)) return;
-  const label = { all: 'TOUS les utilisateurs', free: 'les utilisateurs SANS abonnement', paid: 'les utilisateurs ABONNÉS' }[v.audience];
+  const label = { consented_all: 'tous les utilisateurs ayant accepté les e-mails marketing', consented_free: 'les utilisateurs gratuits ayant accepté', consented_paid: 'les abonnés ayant accepté' }[v.audience];
   if (!confirm(`Envoyer cette annonce à ${label} ?\nCette action est définitive.`)) return;
   const btn = e.currentTarget, status = $('#ann-status'); setBusy(btn, true, 'Envoi…');
   const annId = Array.from(crypto.getRandomValues(new Uint8Array(10)), b => (b % 36).toString(36)).join('') + Date.now().toString(36);
