@@ -77,3 +77,42 @@
 - Intégration Maketou auditée : prix/produit décidés côté serveur, vérification du jeton et de la signature Ed25519, relecture du panier, activation idempotente uniquement sur `completed`.
 - Aperçus d'e-mails régénérés dans `email-previews/` (FR et EN, 9 types dont `password_reset`).
 - Service worker `chessanalyx-shell-v3` ; traductions EN complétées (pièces, statistiques d'énigmes, thèmes, page de paiement).
+
+
+## Audit et corrections de la version ChessAnalyx (21 décembre 2026)
+
+### Démarrage et identité
+- Suppression de l’appel orphelin `renderAuthPieceOptions()` qui ne correspondait à aucune fonction déclarée et pouvait interrompre l’exécution du module principal.
+- Retrait des pièces flottantes, du mini-échiquier et de la scène 3D de l’écran de connexion. Les jeux de pièces choisis restent configurables dans l’application, l’onboarding, l’analyse et les puzzles.
+- Remplacement du visuel de connexion par une scène cinématique CSS abstraite, sans pièces. Ce visuel animé n’est pas un fichier vidéo GTA/Rockstar : une véritable vidéo d’introduction devra être fournie ou produite séparément.
+- Ajout d’un monogramme C/A dans la barre latérale ; le nom de l’application et le nom court PWA restent `ChessAnalyx`.
+- Invalidation du cache du shell PWA (`chessanalyx-shell-v5`).
+
+### Défi quotidien et entraînement
+- Un seul défi quotidien est présenté, sélectionné parmi les sources Chess.com et Lichess selon une difficulté proche de 1500 Elo (Lichess départage les égalités).
+- Si les sources en direct sont indisponibles, un seul défi local de secours est dérivé de la date du jour.
+- Les statistiques du défi quotidien sont désormais unifiées, avec migration des anciennes statistiques séparées par source.
+- Le bouton « Énigme suivante » parcourt d’abord les énigmes non résolues puis continue en répétant la bibliothèque lorsque tout a été résolu : il ne ferme plus la session parce que la sélection est terminée.
+- La bibliothèque locale initiale contient 1 502 énigmes ; les sources en direct peuvent l’enrichir au fil des jours. « Illimité » signifie que l’entraînement peut continuer par rotation/répétition, pas qu’un nombre infini de positions uniques est déjà stocké.
+
+### Vidéo PGN
+- Débit d’enregistrement WebM intermédiaire porté à 8 Mbit/s.
+- Encodage MP4 amélioré (`libx264`, preset `medium`, CRF 18, profil High, `yuv420p`, `faststart`).
+- Libération du moteur FFmpeg dans le bloc `finally`, y compris en cas d’échec de conversion. Le WebM de secours reste clairement annoncé comme WebM.
+
+### E-mails et consentement
+- Ajout d’un choix marketing facultatif, décoché par défaut, dans l’onboarding et les paramètres.
+- Les campagnes promotionnelles restent envoyées uniquement aux personnes ayant explicitement accepté (`settings.marketingConsent === true`). Le retrait du consentement reste possible.
+- Les e-mails transactionnels existants (notamment récupération de compte et facturation) restent séparés du consentement marketing. Le consentement promotionnel ne doit pas être forcé ou masqué.
+
+### Paiement Maketou — flux conservé après audit statique
+- Le navigateur transmet seulement l’offre, la période et les informations nécessaires au checkout ; le serveur choisit l’identifiant du produit depuis les variables Netlify et renvoie l’URL HTTPS de checkout Maketou.
+- Le webhook vérifie le jeton, la signature Ed25519, relit le panier chez Maketou et active l’abonnement uniquement lorsque le statut distant est `completed`. Le traitement est idempotent.
+- Le retour navigateur n’est pas considéré comme une preuve de paiement. Aucun accès Premium n’est activé depuis un simple paramètre d’URL ou un e-mail.
+
+### Vérifications effectuées pour cette révision
+- `node --check` réussi pour `site/script.js`, `site/payment.js`, `site/sw.js`, toutes les fonctions Netlify et les modules de `netlify/lib/`.
+- Vérification HTML statique : aucun identifiant dupliqué, aucune ressource locale référencée manquante.
+- Vérification du manifeste PWA : toutes les icônes déclarées existent.
+- Vérification de code : appel orphelin `renderAuthPieceOptions()` et initialisation 3D de l’écran de connexion supprimés.
+- Limites : l’environnement de test a bloqué le lancement de Chromium sur les fichiers locaux ; les parcours visuels interactifs, le solveur en navigateur, l’encodage vidéo réel et les parcours mobiles n’ont donc pas pu être validés ici. Les appels réels aux API, Firebase, SendPulse et Maketou ainsi que les paiements réels nécessitent les secrets et comptes du propriétaire et n’ont pas été exécutés.
