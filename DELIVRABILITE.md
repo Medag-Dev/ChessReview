@@ -1,24 +1,24 @@
-# E-mails ChessReview : configuration et délivrabilité
+# E-mails ChessAnalyx : configuration et délivrabilité
 
 ## 1. Choisir le prestataire (Netlify > Site configuration > Environment variables)
 
-ChessReview est configuré pour utiliser **SendPulse**. Dans Netlify, définis explicitement `EMAIL_PROVIDER=sendpulse`.
+ChessAnalyx est configuré pour utiliser **SendPulse**. Dans Netlify, définis explicitement `EMAIL_PROVIDER=sendpulse`.
 
 | Prestataire | Variables Netlify | Remarques |
 |---|---|---|
 | **Resend** (le plus simple) | `RESEND_API_KEY` | Ajoute ton domaine dans Resend > Domains, puis copie les enregistrements DNS. |
 | **Postmark** (très réputé pour les e-mails de paiement) | `POSTMARK_SERVER_TOKEN` | Crée un flux « Broadcast » nommé `broadcast` pour les promotions (le flux `outbound` sert aux paiements). Compte à faire valider par Postmark avant d'écrire à tout le monde. |
 | **Brevo** | `BREVO_API_KEY` | Authentifie ton domaine dans Brevo > Expéditeurs, domaines. |
-| **SendPulse** | `SENDPULSE_API_KEY` (ou `SENDPULSE_CLIENT_ID` + `SENDPULSE_CLIENT_SECRET`) | Prestataire retenu pour ChessReview. Le lien de désinscription est intégré dans le corps du message ; l’API SMTP utilisée ici ne permet pas d’ajouter les en-têtes personnalisés RFC 8058. |
+| **SendPulse** | `SENDPULSE_API_KEY` (ou `SENDPULSE_CLIENT_ID` + `SENDPULSE_CLIENT_SECRET`) | Prestataire retenu pour ChessAnalyx. Le lien de désinscription est intégré dans le corps du message ; l’API SMTP utilisée ici ne permet pas d’ajouter les en-têtes personnalisés RFC 8058. |
 
 Variables communes :
 - `EMAIL_FROM` : adresse expéditeur **sur ton domaine** (ex. `no-reply@tondomaine.com`). Obligatoire.
-- `EMAIL_FROM_NAME` : nom affiché (défaut « ChessReview »). `EMAIL_REPLY_TO` : adresse de réponse (facultatif).
-- `SUPPORT_EMAIL` : adresse affichée en bas des e-mails (défaut MedagDev@outlook.com).
+- `EMAIL_FROM_NAME` : nom affiché (défaut « ChessAnalyx »). `EMAIL_REPLY_TO` : adresse de réponse (facultatif).
+- `SUPPORT_EMAIL` : adresse affichée en bas des e-mails (défaut contact@chessanalyx.com).
 - `MARKETING_UNSUBSCRIBE_SECRET` : secret long et indépendant de `MAKETOU_WEBHOOK_TOKEN`, obligatoire pour les campagnes.
 - (anciennes variables `SENDPULSE_FROM_EMAIL` / `SENDPULSE_FROM_NAME` toujours acceptées.)
 
-Le HTML est généré directement dans le code ChessReview : aucun modèle SendPulse n’est à créer/importer. Les campagnes manuelles et hebdomadaires exigent le consentement marketing enregistré dans les préférences.
+Le HTML est généré directement dans le code ChessAnalyx : aucun modèle SendPulse n’est à créer/importer. Les campagnes manuelles et hebdomadaires exigent le consentement marketing enregistré dans les préférences.
 
 Puis : Deploys > Trigger deploy. Teste avec la page de diagnostic :
 `https://TON-SITE.netlify.app/.netlify/functions/diagnostic?token=MAKETOU_WEBHOOK_TOKEN&sendTo=ton@mail.com`

@@ -1,2 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /payment.html
+Disallow: /.netlify/
+Disallow: /api/
+
+Sitemap: https://chessanalyx.com/sitemap.xml

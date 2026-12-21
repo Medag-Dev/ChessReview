@@ -46,7 +46,7 @@ service cloud.firestore {
       let createdAt = resource.data.get('createdAt', null);
       return activePaidSubscription()
         ? (sub.get('plan', '') == 'premium' ? 20 : 10)
-        : (createdAt is timestamp && request.time < createdAt + duration.value(3, 'd') ? 2 : 0);
+        : (createdAt is timestamp && request.time < createdAt + duration.value(7, 'd') ? 2 : 0);
     }
 
     match /users/{userId} {
@@ -69,6 +69,50 @@ service cloud.firestore {
 
       match /games/{gameId} {
         allow read, create, update, delete: if isOwner(userId);
+      }
+    }
+
+    // Messagerie client → administration : un fil privé par joueur (identifié par son uid).
+    // Le joueur lit et écrit uniquement son propre fil ; l'administrateur répond via la fonction
+    // serveur support-chat (Admin SDK, jeton Firebase + liste ADMIN_EMAILS vérifiés côté serveur).
+    match /supportThreads/{userId} {
+      function threadFields() {
+        return ['subject', 'category', 'userName', 'userEmail', 'lastMessage', 'lastSender', 'updatedAt', 'adminUnread', 'userUnread', 'userReadAt', 'createdAt'];
+      }
+      function cleanText(field, maxSize) {
+        return !(field in request.resource.data) || (request.resource.data[field] is string && request.resource.data[field].size() <= maxSize);
+      }
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(threadFields())
+        && request.resource.data.keys().hasAll(['subject', 'category', 'lastMessage', 'lastSender', 'createdAt', 'updatedAt', 'adminUnread', 'userUnread'])
+        && cleanText('subject', 120) && cleanText('category', 20) && cleanText('userName', 120) && cleanText('userEmail', 254) && cleanText('lastMessage', 200)
+        && request.resource.data.lastSender == 'user'
+        && request.resource.data.adminUnread == 1
+        && request.resource.data.userUnread == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(threadFields())
+        && cleanText('subject', 120) && cleanText('category', 20) && cleanText('userName', 120) && cleanText('userEmail', 254) && cleanText('lastMessage', 200)
+        && request.resource.data.lastSender == 'user'
+        && request.resource.data.userUnread == 0
+        && request.resource.data.adminUnread >= 1
+        && request.resource.data.adminUnread <= resource.data.adminUnread + 1
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedAt']) || request.resource.data.updatedAt == request.time)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['userReadAt']) || request.resource.data.userReadAt == request.time)
+        && (!('createdAt' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['sender', 'text', 'createdAt'])
+          && request.resource.data.sender == 'user'
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 4000
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
       }
     }
   }

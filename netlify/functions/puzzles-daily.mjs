@@ -1,0 +1,101 @@
+// GET /.netlify/functions/puzzles-daily?d=YYYY-MM-DD
+// Flux quotidien d'énigmes : puzzle du jour Lichess (licence CC0), problème du jour Chess.com
+// et quelques énigmes Chess.com supplémentaires pour enrichir la bibliothèque chaque jour.
+// Les réponses sont mises en cache une heure côté CDN ; le site garde toujours la bibliothèque locale en secours.
+import { Chess } from 'chess.js';
+
+const UA = 'ChessAnalyx/1.0 (daily puzzles; https://chessanalyx.com)';
+const json = (status, payload, cache = 'no-store') => new Response(JSON.stringify(payload), {
+  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache, 'Access-Control-Allow-Origin': '*' }
+});
+const today = () => new Date().toISOString().slice(0, 10);
+
+async function fetchJson(url, timeoutMs = 6000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': UA, Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally { clearTimeout(timer); }
+}
+
+function chesscomMovesToUci(fen, pgn) {
+  try {
+    const parsed = new Chess();
+    if (fen) parsed.load(fen);
+    parsed.loadPgn(String(pgn || ''));
+    return parsed.history({ verbose: true }).map(m => m.from + m.to + (m.promotion || '')).join(' ');
+  } catch { return ''; }
+}
+
+function shortHash(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(36);
+}
+
+async function lichessDaily(date) {
+  const j = await fetchJson('https://lichess.org/api/puzzle/daily');
+  const p = j?.puzzle || {}, g = j?.game || {};
+  if (!p.id || !Array.isArray(p.solution) || !p.solution.length || p.initialPly == null || !g.pgn) return null;
+  const full = new Chess();
+  full.loadPgn(g.pgn);
+  const history = full.history({ verbose: true });
+  const setupMove = history[p.initialPly];
+  if (!setupMove) return null;
+  const pre = new Chess();
+  for (let i = 0; i < p.initialPly; i++) pre.move(history[i].san);
+  return {
+    i: `li-${p.id}`, s: 'lichess', f: pre.fen(), u: setupMove.from + setupMove.to + (setupMove.promotion || ''),
+    m: p.solution.join(' '), r: Number(p.rating) || 1500, t: (p.themes || []).join(' '), a: Date.now(), d: date,
+    l: `https://lichess.org/training/${p.id}`, n: ''
+  };
+}
+
+function chesscomPuzzle(j, date, id, title, kind = 'daily') {
+  const fen = j?.fen, moves = chesscomMovesToUci(fen, j?.pgn || '');
+  if (!fen || !moves) return null;
+  const count = moves.split(' ').length;
+  return {
+    i: id, s: 'chesscom', f: fen, u: '', m: moves, r: Math.min(2800, 1100 + count * 110),
+    t: 'puzzle daily chesscom', a: Date.now(), d: date, k: kind, l: j.url || 'https://www.chess.com/daily', n: String(title || j.title || 'Daily puzzle').slice(0, 120)
+  };
+}
+
+async function chesscomDaily(date) {
+  const j = await fetchJson('https://api.chess.com/pub/puzzle');
+  return chesscomPuzzle(j, date, `cc-${date}`, j?.title || 'Problème du jour Chess.com', 'daily');
+}
+
+// Énigmes Chess.com aléatoires ajoutées chaque jour à la bibliothèque (identifiant stable par date + position).
+async function chesscomExtras(date) {
+  const results = await Promise.allSettled([
+    fetchJson('https://api.chess.com/pub/puzzle/random'), fetchJson('https://api.chess.com/pub/puzzle/random')
+  ]);
+  const seen = new Set(); const out = [];
+  for (const r of results) {
+    if (r.status !== 'fulfilled') continue;
+    const j = r.value || {};
+    const key = `${j.fen}|${j.pgn}`;
+    if (!j.fen || seen.has(key)) continue;
+    seen.add(key);
+    const p = chesscomPuzzle(j, date, `ccx-${date}-${shortHash(key)}`, j.title || 'Énigme Chess.com', 'extra');
+    if (p) out.push(p);
+  }
+  return out;
+}
+
+export default async (req) => {
+  let date = today();
+  try {
+    const asked = new URL(req.url).searchParams.get('d');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(asked || ''))) date = asked;
+  } catch {}
+  const [li, cc, extras] = await Promise.allSettled([lichessDaily(date), chesscomDaily(date), chesscomExtras(date)]);
+  const puzzles = [li, cc].map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean);
+  const extraList = extras.status === 'fulfilled' ? extras.value : [];
+  for (const p of extraList) if (!puzzles.some(x => x.f === p.f)) puzzles.push(p);
+  if (!puzzles.length) return json(503, { date, puzzles: [], error: 'Sources d’énigmes momentanément indisponibles.' });
+  return json(200, { date, puzzles }, 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+};

@@ -5,7 +5,7 @@
 .board-square{isolation:isolate}.piece-glyph{position:relative;z-index:1}.board-move-badge{position:absolute;z-index:2;right:2px;top:2px;min-width:15px;height:15px;padding:0 2px;display:grid;place-items:center;border-radius:4px;background:#182318e8;color:#d5f5a8;font:800 9px 'DM Sans';text-shadow:none;box-shadow:0 1px 4px #0005}
 .piece-image{position:relative;z-index:1;width:83%;height:83%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 1px 1px #0005)}
 
-/* ChessReview piece artwork and move-quality overlays */
+/* ChessAnalyx piece artwork and move-quality overlays */
 .piece-image{width:91%;height:91%;filter:drop-shadow(0 2px 1px #0007);object-fit:contain}
 .board-move-badge{right:1px;top:1px;min-width:clamp(15px,2.1vw,22px);height:clamp(15px,2.1vw,22px);padding:0 3px;border-radius:6px;background:#147de8;color:#fff;font:900 clamp(9px,1.1vw,12px)/1 'DM Sans',sans-serif;box-shadow:0 2px 7px #061a3b70,0 0 0 1px #ffffff55;text-shadow:none;z-index:4}
 .board-move-badge.badge-blue{background:linear-gradient(145deg,#2998ff,#0864d9);color:#fff}
@@ -18,7 +18,7 @@
 .move-button.blunder b,.move-button.mistake b{color:#2998ff}
 
 
-/* ===== ChessReview responsive polish / overflow hardening ===== */
+/* ===== ChessAnalyx responsive polish / overflow hardening ===== */
 :root { color-scheme: dark; }
 html { min-width: 320px; width: 100%; overflow-x: clip; }
 body { min-width: 320px; width: 100%; overflow-x: clip; }
@@ -162,7 +162,7 @@ body.light-theme .switch input:checked + .switch-track, body.light-theme .switch
   .setting-row { align-items: flex-start; flex-direction: column; }
 }
 
-/* ChessReview — calm editorial library and onboarding polish */
+/* ChessAnalyx — calm editorial library and onboarding polish */
 :root { --accent:#a9c98d; --accent-strong:#8eae72; }
 body:not(.light-theme) { --bg:#111613; --panel:#191f1b; --panel2:#202822; --border:#2d3930; --muted:#9aa79b; --text:#edf2ec; }
 .connect-banner { background:linear-gradient(110deg,#202b23,#1a241e); border-color:#344638; color:#edf5e9; }
@@ -357,7 +357,7 @@ body.light-theme .recent-result.draw { background:#edf0f4; color:#596b80; }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
 /* ============================================================
-   CHESSREVIEW — SIGNATURE UI REFRESH
+   CHESSANALYX — SIGNATURE UI REFRESH
    Pure presentation layer: keeps existing DOM hooks and app logic.
    ============================================================ */
 :root {
@@ -720,7 +720,7 @@ body.light-theme .acc-white{color:#262421}
 
 
 /* ============================================================
-   CHESSREVIEW PRO — COMMERCIAL POLISH, NETFLIX PROFILES & INTERACTIVE BOARD
+   CHESSANALYX PRO — COMMERCIAL POLISH, NETFLIX PROFILES & INTERACTIVE BOARD
    ============================================================ */
 
 /* Sidebar & topbar real chess assets */

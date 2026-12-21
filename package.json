@@ -1,13 +1,14 @@
 {
-  "name": "chessreview",
+  "name": "chessanalyx",
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "ChessReview \u2014 application statique (site/) + Netlify Functions (netlify/functions/).",
+  "description": "ChessAnalyx — application statique (site/) + Netlify Functions (netlify/functions/).",
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "chess.js": "^1.4.0",
     "firebase-admin": "^13.0.0"
   }
 }

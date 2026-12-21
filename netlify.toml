@@ -1,4 +1,4 @@
-# ChessReview — configuration Netlify (seule configuration de déploiement du projet)
+# ChessAnalyx — configuration Netlify (seule configuration de déploiement du projet)
 # Application statique (HTML/JS/ES modules) + Netlify Functions (Node).
 # Aucune étape de build : le dossier "site" est publié tel quel.
 

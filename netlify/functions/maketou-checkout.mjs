@@ -25,7 +25,7 @@ export default async (req) => {
     const { auth, db } = adminServices(env);
     let decoded;
     try { decoded = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée. Reconnecte-toi.' }); }
-    if (!decoded.uid || !decoded.email) return json(401, { error: 'Compte ChessReview invalide.' });
+    if (!decoded.uid || !decoded.email) return json(401, { error: 'Compte ChessAnalyx invalide.' });
 
     const body = await req.json().catch(() => ({}));
     const plan = body.plan;
@@ -63,7 +63,7 @@ export default async (req) => {
           productDocumentId, email: decoded.email, firstName, lastName,
           redirectURL: `${siteUrl}/?payment=return`,
           webhookUrl: `${siteUrl}/.netlify/functions/maketou-webhook?token=${encodeURIComponent(env.MAKETOU_WEBHOOK_TOKEN)}`,
-          meta: { userId: decoded.uid, plan, period, app: 'ChessReview', currency }
+          meta: { userId: decoded.uid, plan, period, app: 'ChessAnalyx', currency }
         })
       });
     } catch (e) {

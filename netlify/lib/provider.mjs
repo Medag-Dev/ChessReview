@@ -8,7 +8,7 @@ export const FREE_MAIL = /@(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymai
 
 export const fromAddress = (env = process.env) => ({
   email: String(env.EMAIL_FROM || env.SENDPULSE_FROM_EMAIL || '').trim(),
-  name: String(env.EMAIL_FROM_NAME || env.SENDPULSE_FROM_NAME || 'ChessReview').trim()
+  name: String(env.EMAIL_FROM_NAME || env.SENDPULSE_FROM_NAME || 'ChessAnalyx').trim()
 });
 const KEYS = {
   resend: env => !!env.RESEND_API_KEY,

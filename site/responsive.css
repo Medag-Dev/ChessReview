@@ -1,4 +1,4 @@
-/* ChessReview — architecture responsive du shell (sidebar, barre supérieure, tiroir mobile).
+/* ChessAnalyx — architecture responsive du shell (sidebar, barre supérieure, tiroir mobile).
    Chargé APRÈS style.css : il fait autorité sur la mise en page du shell.
    Desktop > 1100 px : sidebar fixe (repliable) · Tablette 761–1100 px : rail d'icônes · Mobile ≤ 760 px : tiroir hors-écran. */
 :root { --sb-w: 246px; --sb-rail: 78px; }

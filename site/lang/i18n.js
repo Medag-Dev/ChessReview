@@ -1,4 +1,4 @@
-// ChessReview — traduction de l'interface (répertoire lang/ : fr.js et en.js).
+// ChessAnalyx — traduction de l'interface (répertoire lang/ : fr.js et en.js).
 // Les textes du code sont écrits en français (langue source). Pour l'anglais, chaque texte est
 // retrouvé dans lang/en.js (correspondance exacte, puis motifs avec nombres / noms).
 import fr from './fr.js';
@@ -104,6 +104,7 @@ export function setLang(code) {
 export function initI18n() {
   titleSrc = document.title || '';
   document.documentElement.lang = current;
+  if (titleSrc) document.title = t(titleSrc);
   translateTree(document.body);
   document.querySelectorAll('[data-lang-choice]').forEach(b => {
     b.classList.toggle('selected', b.dataset.langChoice === current);

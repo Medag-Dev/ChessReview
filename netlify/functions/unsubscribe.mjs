@@ -14,11 +14,11 @@ export default async req => {
   if (a.length !== b.length || !timingSafeEqual(a, b)) return page(403, 'Lien invalide', '<p>Ce lien de désinscription n’est pas valide.</p>');
 
   if (req.method === 'GET') {
-    return page(200, 'Se désabonner des annonces ?', `<p style="line-height:1.7;color:#3f4d3f">Tu ne recevras plus les annonces et e-mails promotionnels de ChessReview. Les e-mails essentiels (paiement, abonnement, compte) continueront d’être envoyés.</p><form method="POST" action="${url.pathname}${url.search.replace(/&/g, '&amp;')}"><button style="margin-top:18px;background:#9bd56e;color:#0f1a13;border:0;border-radius:12px;padding:14px 26px;font:bold 16px Arial,sans-serif;cursor:pointer">Confirmer la désinscription</button></form>`);
+    return page(200, 'Se désabonner des annonces ?', `<p style="line-height:1.7;color:#3f4d3f">Tu ne recevras plus les annonces et e-mails promotionnels de ChessAnalyx. Les e-mails essentiels (paiement, abonnement, compte) continueront d’être envoyés.</p><form method="POST" action="${url.pathname}${url.search.replace(/&/g, '&amp;')}"><button style="margin-top:18px;background:#9bd56e;color:#0f1a13;border:0;border-radius:12px;padding:14px 26px;font:bold 16px Arial,sans-serif;cursor:pointer">Confirmer la désinscription</button></form>`);
   }
   try {
     const { db } = adminServices();
     await db.collection('users').doc(uid).set({ settings: { marketingConsent: false }, marketingUnsubscribedAt: new Date() }, { merge: true });
-    return page(200, 'Tu es désinscrit', '<p style="line-height:1.7;color:#3f4d3f">C’est fait : tu ne recevras plus les annonces et e-mails promotionnels de ChessReview.</p><p><a href="/" style="color:#4a7a38;font-weight:bold">Retour à ChessReview</a></p>');
+    return page(200, 'Tu es désinscrit', '<p style="line-height:1.7;color:#3f4d3f">C’est fait : tu ne recevras plus les annonces et e-mails promotionnels de ChessAnalyx.</p><p><a href="/" style="color:#4a7a38;font-weight:bold">Retour à ChessAnalyx</a></p>');
   } catch (e) { console.error('unsubscribe', e); return page(503, 'Indisponible', '<p>Désinscription temporairement indisponible. Réessaie dans un instant.</p>'); }
 };

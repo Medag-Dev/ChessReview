@@ -1,4 +1,4 @@
-// ChessReview — page de paiement dédiée (prix en dollars US, récapitulatif clair).
+// ChessAnalyx — page de paiement dédiée (prix en dollars US, récapitulatif clair).
 // Le montant et le produit réels restent décidés côté serveur par Maketou.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
@@ -62,7 +62,7 @@ function summaryHtml() {
   return `
     <section class="pay-card pay-summary" aria-labelledby="pay-title">
       <span class="pay-eyebrow">${escapeHTML(t('RÉCAPITULATIF'))}</span>
-      <h1 id="pay-title">${escapeHTML(t('Offre'))} ChessReview ${escapeHTML(planName)}</h1>
+      <h1 id="pay-title">${escapeHTML(t('Offre'))} ChessAnalyx ${escapeHTML(planName)}</h1>
       <p class="pay-sub">${escapeHTML(t('Ton abonnement démarre dès la confirmation du paiement.'))}</p>
       <div class="pay-period-toggle" role="group" aria-label="${escapeHTML(t('Durée de l’abonnement'))}">
         <button type="button" data-period="monthly" class="${period === 'monthly' ? 'on' : ''}" aria-pressed="${period === 'monthly'}">${escapeHTML(t('Mensuel'))}</button>
@@ -114,7 +114,7 @@ function formHtml() {
           <button type="submit" class="pay-submit" id="pay-submit">${escapeHTML(t('Payer'))} ${escapeHTML(price.main)}</button>
       </form>
       <p class="pay-note">${icon('lock')}<span>${escapeHTML(t('Paiement sécurisé par Maketou. Tu seras redirigé vers le checkout officiel du produit pour choisir le moyen de paiement proposé et confirmer la commande.'))}</span></p>
-      <a class="pay-back" href="./">← ${escapeHTML(t('Retour à ChessReview'))}</a>
+      <a class="pay-back" href="./">← ${escapeHTML(t('Retour à ChessAnalyx'))}</a>
     </section>`;
 }
 
@@ -122,9 +122,9 @@ function authRequiredHtml() {
   const next = 'payment.html?' + params.toString();
   return `
     <section class="pay-card pay-auth">
-      <img src="images/chessreview-mark.svg" alt="" />
+      <img src="images/chessanalyx-mark.svg" alt="" />
       <h1>${escapeHTML(t('Connecte-toi pour payer'))}</h1>
-      <p>${escapeHTML(t('Ton paiement est rattaché à ton compte ChessReview. Connecte-toi puis reviens sur cette page.'))}</p>
+      <p>${escapeHTML(t('Ton paiement est rattaché à ton compte ChessAnalyx. Connecte-toi puis reviens sur cette page.'))}</p>
       <a class="pay-submit" href="./?next=${encodeURIComponent(next)}">${escapeHTML(t('Se connecter'))}</a>
     </section>`;
 }

@@ -10,7 +10,7 @@ export default async (req) => {
   if (!ALLOWED.test(path)) return json(400, { error: 'Chemin de requête invalide.' });
   try {
     const upstream = await fetch(`https://api.chess.com/pub/${path}`, {
-      headers: { Accept: path.endsWith('/pgn') ? 'application/x-chess-pgn, text/plain, */*' : 'application/json', 'User-Agent': 'ChessReview/2.0 (public game archive reader)' },
+      headers: { Accept: path.endsWith('/pgn') ? 'application/x-chess-pgn, text/plain, */*' : 'application/json', 'User-Agent': 'ChessAnalyx/2.0 (public game archive reader)' },
       signal: AbortSignal.timeout(20000)
     });
     const headers = { 'Content-Type': upstream.headers.get('content-type') || 'application/json', 'Cache-Control': upstream.ok ? 'public, max-age=120' : 'no-store' };

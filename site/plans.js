@@ -1,5 +1,5 @@
-// ChessReview — offres, essai gratuit et limites de profils.
-export const TRIAL_DAYS = 3;
+// ChessAnalyx — offres, essai gratuit et limites de profils.
+export const TRIAL_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const PLANS = {
@@ -32,7 +32,7 @@ export const PLAN_USD_AMOUNTS = {
   annual:  { basic: 10.2, premium: 20.4 }
 };
 
-// Libellés alignés sur les fiches ChessReview Basic et Premium de Maketou.
+// Libellés alignés sur les fiches ChessAnalyx Basic et Premium de Maketou.
 export const PLAN_FEATURES = {
   basic: [
     'Bilans de parties illimités',

@@ -10,7 +10,7 @@ export default async (req) => {
   const accept = q.get('format') === 'pgn' ? 'application/x-chess-pgn' : 'application/json';
   try {
     const upstream = await fetch(`https://lichess.org/api/${path}${path.startsWith('games/') ? '?max=12&opening=true' : ''}`, {
-      headers: { Accept: accept, 'User-Agent': 'ChessReview/2.0' }, signal: AbortSignal.timeout(20000)
+      headers: { Accept: accept, 'User-Agent': 'ChessAnalyx/2.0' }, signal: AbortSignal.timeout(20000)
     });
     const headers = { 'Content-Type': upstream.headers.get('content-type') || accept, 'Cache-Control': upstream.ok ? 'public, max-age=300' : 'no-store' };
     const retry = upstream.headers.get('retry-after'); if (retry) headers['Retry-After'] = retry;

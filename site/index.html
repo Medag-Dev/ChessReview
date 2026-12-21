@@ -2,95 +2,96 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#0a1018" />
-  <meta name="robots" content="index,follow" />
-  <meta name="application-name" content="ChessReview" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="ChessReview — Comprends chaque coup" />
-  <meta name="twitter:description" content="Ta bibliothèque complète de parties et ton coach d'analyse échiquéenne." />
-  <meta name="description" content="ChessReview — retrouve toutes tes parties Chess.com, analyse chaque coup et progresse plus vite aux échecs." />
-  <meta name="keywords" content="ChessReview, analyse échecs, analyse parties échecs, Chess.com alternative, Lichess, PGN reader, PGN to video, chess game to video, chess analysis, export MP4, bilan échecs" />
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-  <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <meta property="og:title" content="ChessReview — Comprends chaque coup" />
-  <meta property="og:description" content="Ta bibliothèque complète de parties et ton studio d'analyse échiquéenne." />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1711" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="robots" content="index,follow,max-image-preview:large" />
+  <meta name="application-name" content="ChessAnalyx" />
+  <meta name="apple-mobile-web-app-title" content="ChessAnalyx" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>ChessAnalyx — Analyseur Chess.com &amp; Lichess, lecteur PGN et PGN to video</title>
+  <meta name="description" content="ChessAnalyx analyse tes parties Chess.com et Lichess, lit tous tes PGN et transforme ta partie d’échecs en vidéo MP4. Bilan complet coup par coup : précision, coups brillants, statistiques et puzzles." />
+  <meta name="keywords" content="ChessAnalyx, PGN reader, lecteur PGN, PGN to video, convertisseur de chess game en vidéo, chess game to video, analyseur des parties chess.com et lichess, analyse parties échecs, Chess.com analysis, Lichess analysis, bilan échecs, coups brillants, export MP4, puzzles échecs" />
+  <link rel="canonical" href="https://chessanalyx.com/" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="images/favicon-16.png" type="image/png" sizes="16x16" />
+  <link rel="icon" href="images/chessanalyx-mark-32.png" type="image/png" sizes="32x32" />
+  <link rel="icon" href="images/chessanalyx-mark.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="images/chessanalyx-mark-180.png" sizes="180x180" />
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="ChessReview" />
-  <meta property="og:image" content="images/chessreview-mark-512.png" />
-  <meta property="og:image:width" content="512" />
-  <meta property="og:image:height" content="512" />
-  <meta property="og:image:alt" content="Logo ChessReview" />
-  <meta name="twitter:image" content="images/chessreview-mark-512.png" />
-  <title>ChessReview — Analyse tes parties et transforme ton PGN en vidéo</title>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ChessReview","applicationCategory":"GameApplication","operatingSystem":"Web","description":"Analyse tes parties d’échecs Chess.com et Lichess, consulte tes bilans et transforme tes parties PGN en vidéos MP4 avec Premium.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
-  <link rel="icon" href="images/chessreview-mark-512.png?v=4" type="image/png" sizes="512x512" />
-  <link rel="icon" href="images/chessreview-mark.svg?v=4" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="images/chessreview-mark.svg?v=4" />
+  <meta property="og:locale" content="fr_FR" />
+  <meta property="og:locale:alternate" content="en_US" />
+  <meta property="og:site_name" content="ChessAnalyx" />
+  <meta property="og:url" content="https://chessanalyx.com/" />
+  <meta property="og:title" content="ChessAnalyx — Comprends chaque coup." />
+  <meta property="og:description" content="Analyseur de parties Chess.com &amp; Lichess, lecteur PGN et convertisseur PGN to video. Précision, coups brillants et statistiques complètes." />
+  <meta property="og:image" content="https://chessanalyx.com/images/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="ChessAnalyx — Comprends chaque coup. Analyse Chess.com &amp; Lichess, lecteur PGN, PGN to video." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="ChessAnalyx — Comprends chaque coup." />
+  <meta name="twitter:description" content="Analyseur de parties Chess.com &amp; Lichess, lecteur PGN et convertisseur PGN to video." />
+  <meta name="twitter:image" content="https://chessanalyx.com/images/og-image.png" />
+  <meta name="twitter:image:alt" content="ChessAnalyx — Comprends chaque coup." />
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"ChessAnalyx","url":"https://chessanalyx.com/","applicationCategory":"GameApplication","operatingSystem":"Web, Android, iOS","browserRequirements":"Requires JavaScript and a modern browser","inLanguage":["fr","en"],"description":"Analyseur de parties d’échecs Chess.com et Lichess, lecteur PGN, bilan complet avec coups brillants et convertisseur de partie PGN en vidéo MP4.","offers":[{"@type":"Offer","name":"Essai gratuit 7 jours","price":"0","priceCurrency":"USD"},{"@type":"Offer","name":"Basic","price":"1.70","priceCurrency":"USD"},{"@type":"Offer","name":"Premium","price":"3.40","priceCurrency":"USD"}],"featureList":["Analyseur de parties Chess.com et Lichess","Lecteur PGN (PGN reader)","Convertisseur de partie d’échecs en vidéo MP4 (PGN to video)","Bilan de partie : précision, coups brillants, erreurs et gaffes","Statistiques complètes","Bibliothèque de puzzles d’échecs","Synchronisation automatique des parties"]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Comment analyser une partie Chess.com ou Lichess ?","acceptedAnswer":{"@type":"Answer","text":"Connecte ton pseudo Chess.com ou Lichess : ChessAnalyx importe ton historique, puis lance automatiquement le bilan de chaque partie avec précision, meilleur coup et classement de chaque coup."}},{"@type":"Question","name":"Comment convertir un PGN en vidéo ?","acceptedAnswer":{"@type":"Answer","text":"Colle ton PGN dans le lecteur PGN puis clique sur Créer ma vidéo MP4 : la partie est animée sur un échiquier aux pièces d’analyse et exportée en MP4 avec Premium."}},{"@type":"Question","name":"Qu’est-ce qu’un coup brillant aux échecs ?","acceptedAnswer":{"@type":"Answer","text":"Un coup brillant (!!) est un sacrifice calculé qui reste le meilleur choix et transforme la position en avantage décisif. ChessAnalyx détecte ces coups et affiche un aperçu de chaque position."}},{"@type":"Question","name":"ChessAnalyx est-il un lecteur PGN gratuit ?","acceptedAnswer":{"@type":"Answer","text":"Oui. Après l’essai gratuit de 7 jours, le lecteur PGN permet d’ouvrir, rejouer et analyser n’importe quel PGN directement dans le navigateur."}}]}]}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" referrerpolicy="no-referrer" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="responsive.css" />
+  <link rel="stylesheet" href="premium.css" />
 </head>
 <body>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
+  <!-- ===================== Écran de connexion ===================== -->
   <main id="auth-screen" class="auth-shell">
     <section class="auth-brand-panel">
-      <a class="brand brand-large" href="#"><img src="images/chessreview-mark.svg" alt="ChessReview" /><span>chess<span class="brand-accent">review</span></span></a>
+      <div class="auth-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+      <a class="brand brand-large" href="#"><img src="images/chessanalyx-mark.svg" alt="ChessAnalyx" /><span>chess<span class="brand-accent">analyx</span></span></a>
       <div class="auth-promo">
-        <div class="eyebrow"><span class="live-dot"></span> TON STUDIO D'ANALYSE ÉCHASSIER</div>
+        <div class="eyebrow"><span class="live-dot"></span> TON STUDIO D'ANALYSE ÉCHIQUÉEN</div>
         <h1>Chaque partie<br />a quelque chose<br /><em>à t'apprendre.</em></h1>
-        <p>Importe l'intégralité de tes parties, explore tes variantes en direct et transforme chaque décision en avantage décisif.</p>
+        <p>Importe l'intégralité de tes parties Chess.com et Lichess, explore tes variantes en direct et transforme chaque décision en avantage décisif.</p>
         <div class="promo-board" aria-hidden="true">
+          <div class="promo-board-glow"></div>
+          <div class="auth-3d-stage" id="auth-3d-stage"></div>
+          <div class="promo-board-float promo-float-a"><img src="images/pieces/wq.svg" alt="" /></div>
+          <div class="promo-board-float promo-float-b"><img src="images/pieces/bn.svg" alt="" /></div>
           <div class="mini-board" id="auth-mini-board">
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bR.svg" onerror="this.onerror=null;this.src='images/pieces/br.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bN.svg" onerror="this.onerror=null;this.src='images/pieces/bn.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bB.svg" onerror="this.onerror=null;this.src='images/pieces/bb.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bQ.svg" onerror="this.onerror=null;this.src='images/pieces/bq.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bK.svg" onerror="this.onerror=null;this.src='images/pieces/bk.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bB.svg" onerror="this.onerror=null;this.src='images/pieces/bb.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bN.svg" onerror="this.onerror=null;this.src='images/pieces/bn.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bR.svg" onerror="this.onerror=null;this.src='images/pieces/br.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span>
-            <span></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span>
-            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/bP.svg" onerror="this.onerror=null;this.src='images/pieces/bp.svg'" alt="" /></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span><span></span><span></span><span></span>
-            <span></span><span></span><span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wB.svg" onerror="this.onerror=null;this.src='images/pieces/wb.svg'" alt="" /></span><span></span><span></span><span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wN.svg" onerror="this.onerror=null;this.src='images/pieces/wn.svg'" alt="" /></span><span></span><span></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span>
-            <span></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wP.svg" onerror="this.onerror=null;this.src='images/pieces/wp.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wR.svg" onerror="this.onerror=null;this.src='images/pieces/wr.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wN.svg" onerror="this.onerror=null;this.src='images/pieces/wn.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wB.svg" onerror="this.onerror=null;this.src='images/pieces/wb.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wQ.svg" onerror="this.onerror=null;this.src='images/pieces/wq.svg'" alt="" /></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wK.svg" onerror="this.onerror=null;this.src='images/pieces/wk.svg'" alt="" /></span>
-            <span></span><span></span>
-            <span><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wR.svg" onerror="this.onerror=null;this.src='images/pieces/wr.svg'" alt="" /></span>
+            <span><img src="images/pieces/br.svg" alt="" /></span><span></span><span><img src="images/pieces/bb.svg" alt="" /></span><span><img src="images/pieces/bq.svg" alt="" /></span><span></span><span><img src="images/pieces/br.svg" alt="" /></span><span><img src="images/pieces/bk.svg" alt="" /></span><span></span>
+            <span><img src="images/pieces/bp.svg" alt="" /></span><span><img src="images/pieces/bp.svg" alt="" /></span><span><img src="images/pieces/bp.svg" alt="" /></span><span></span><span></span><span><img src="images/pieces/bp.svg" alt="" /></span><span><img src="images/pieces/bp.svg" alt="" /></span><span><img src="images/pieces/bp.svg" alt="" /></span>
+            <span></span><span></span><span><img src="images/pieces/bn.svg" alt="" /></span><span><img src="images/pieces/bp.svg" alt="" /></span><span></span><span><img src="images/pieces/bn.svg" alt="" /></span><span></span><span></span>
+            <span></span><span></span><span><img src="images/pieces/bb.svg" alt="" /></span><span></span><span><img src="images/pieces/bp.svg" alt="" /></span><span></span><span></span><span></span>
+            <span></span><span></span><span><img src="images/pieces/wb.svg" alt="" /></span><span></span><span><img src="images/pieces/wp.svg" alt="" /></span><span></span><span></span><span></span>
+            <span></span><span></span><span><img src="images/pieces/wn.svg" alt="" /></span><span><img src="images/pieces/wp.svg" alt="" /></span><span></span><span><img src="images/pieces/wn.svg" alt="" /></span><span></span><span></span>
+            <span><img src="images/pieces/wp.svg" alt="" /></span><span><img src="images/pieces/wp.svg" alt="" /></span><span><img src="images/pieces/wp.svg" alt="" /></span><span></span><span></span><span><img src="images/pieces/wp.svg" alt="" /></span><span><img src="images/pieces/wp.svg" alt="" /></span><span><img src="images/pieces/wp.svg" alt="" /></span>
+            <span><img src="images/pieces/wr.svg" alt="" /></span><span></span><span><img src="images/pieces/wb.svg" alt="" /></span><span><img src="images/pieces/wq.svg" alt="" /></span><span></span><span><img src="images/pieces/wr.svg" alt="" /></span><span><img src="images/pieces/wk.svg" alt="" /></span><span></span>
           </div>
           <div class="promo-eval"><span>ÉVALUATION COACH</span><strong>+1.8</strong><div class="eval-track"><i></i></div></div>
+          <div class="promo-chip promo-chip-a"><i class="fa-solid fa-wand-magic-sparkles"></i><span><b>Bilan complet</b><small>Précision &amp; coups brillants</small></span></div>
+          <div class="promo-chip promo-chip-b"><i class="fa-solid fa-film"></i><span><b>PGN to video</b><small>Export MP4 Premium</small></span></div>
         </div>
+        <ul class="auth-feature-chips" aria-label="Fonctionnalités ChessAnalyx">
+          <li><i class="fa-brands fa-chess-knight"></i> Chess.com &amp; Lichess</li>
+          <li><i class="fa-solid fa-file-lines"></i> Lecteur PGN</li>
+          <li><i class="fa-solid fa-film"></i> PGN to video</li>
+          <li><i class="fa-solid fa-puzzle-piece"></i> Énigmes du jour</li>
+        </ul>
       </div>
-      <div class="auth-foot">CHESSREVIEW · STUDIO D'ANALYSE PROFESSIONNEL</div>
+      <div class="auth-foot">CHESSANALYX · STUDIO D'ANALYSE PROFESSIONNEL</div>
     </section>
     <section class="auth-form-panel">
+      <div class="auth-orbs" aria-hidden="true"><i></i><i></i></div>
       <div class="auth-form-wrap">
-        <div class="mobile-brand brand"><img src="images/chessreview-mark.svg" alt="" /><span>chess<span class="brand-accent">review</span></span></div>
-        <div class="auth-heading"><div class="eyebrow">BIENVENUE SUR CHESSREVIEW</div><h2 id="auth-title">Connecte-toi.</h2><p id="auth-subtitle">Retrouve toutes tes parties et continue ton entraînement.</p></div>
+        <div class="mobile-brand brand"><img src="images/chessanalyx-mark.svg" alt="" /><span>chess<span class="brand-accent">analyx</span></span></div>
+        <div class="auth-3d-badge" aria-hidden="true"><span class="auth-3d-cube"><img src="images/pieces/wn.svg" alt="" /></span></div>
+        <div class="auth-heading"><div class="eyebrow">BIENVENUE SUR CHESSANALYX</div><h2 id="auth-title">Connecte-toi.</h2><p id="auth-subtitle">Retrouve toutes tes parties et continue ton entraînement.</p></div>
         <button id="google-login" class="google-button" type="button"><img src="images/google-mark.svg" alt="" /> Continuer avec Google</button>
         <div class="or-divider"><span></span> ou avec ton e-mail <span></span></div>
         <form id="auth-form" class="auth-form">
@@ -101,28 +102,36 @@
         </form>
         <button id="forgot-password" class="text-button forgot-button" type="button">Mot de passe oublié ?</button>
         <p class="auth-switch"><span id="switch-copy">Tu n'as pas encore de compte ?</span> <button id="auth-switch" class="text-button" type="button">Créer un compte</button></p>
-        <p class="auth-legal">En continuant, tu acceptes les conditions d'utilisation et la politique de confidentialité de ChessReview.</p>
+        <div class="auth-piece-picker" id="auth-piece-picker">
+          <span class="auth-piece-label"><i class="fa-solid fa-chess-pawn"></i> Style des pièces</span>
+          <div class="auth-piece-options" id="auth-piece-options" role="radiogroup" aria-label="Style des pièces"></div>
+        </div>
+        <div class="auth-trust"><span><i class="fa-solid fa-lock"></i> Paiement sécurisé Maketou</span><span><i class="fa-solid fa-gift"></i> 7 jours d'essai gratuit</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
+        <p class="auth-legal">En continuant, tu acceptes les conditions d'utilisation et la politique de confidentialité de ChessAnalyx.</p>
       </div>
     </section>
   </main>
 
+  <!-- ===================== Application ===================== -->
   <div id="app-shell" class="app-shell hidden">
     <aside class="sidebar" id="sidebar">
-      <a class="brand sidebar-brand" href="#dashboard"><img src="images/chessreview-mark.svg" alt="ChessReview" /><span>chess<span class="brand-accent">review</span></span></a>
+      <a class="brand sidebar-brand" href="#dashboard"><img src="images/chessanalyx-mark.svg" alt="ChessAnalyx" /><span>chess<span class="brand-accent">analyx</span></span></a>
       <div class="workspace-label">ESPACE PERSONNEL</div>
       <nav class="main-nav" aria-label="Navigation principale">
         <button class="nav-item active" data-page="dashboard"><span class="nav-icon"><i class="fa-solid fa-table-cells-large"></i></span> Vue d'ensemble</button>
         <button class="nav-item" data-page="games"><span class="nav-icon"><i class="fa-solid fa-chess-board"></i></span> Mes parties <span class="nav-count" id="games-count">…</span></button>
         <button class="nav-item" data-page="analysis"><span class="nav-icon"><i class="fa-solid fa-magnifying-glass-chart"></i></span> Analyse</button>
+        <button class="nav-item" data-page="puzzles"><span class="nav-icon"><i class="fa-solid fa-puzzle-piece"></i></span> Énigmes <span class="nav-count nav-count-soft" id="puzzles-count">…</span></button>
         <button class="nav-item" data-page="pgn"><span class="nav-icon"><i class="fa-solid fa-file-lines"></i></span> Lecteur PGN</button>
         <button class="nav-item" data-page="stats"><span class="nav-icon"><i class="fa-solid fa-chart-line"></i></span> Statistiques</button>
+        <button class="nav-item" data-page="messages"><span class="nav-icon"><i class="fa-solid fa-comments"></i></span> Messages <span class="nav-count nav-count-soft" id="messages-nav-count"></span></button>
         <button class="nav-item hidden" id="admin-nav" data-page="admin"><span class="nav-icon"><i class="fa-solid fa-shield-halved"></i></span> Administration</button>
       </nav>
       <div class="sidebar-divider"></div>
       <div class="workspace-label">PROFILS</div>
       <button class="source-nav" data-page="accounts"><span class="source-logo profile-nav-mark" aria-hidden="true"><i class="fa-solid fa-chess-pawn"></i></span><span>Profils</span><span class="source-status" id="chess-status-dot"></span></button>
       <div class="sidebar-bottom">
-        <div class="free-card"><div class="free-card-icon"><i class="fa-solid fa-crown"></i></div><strong>ChessReview Studio</strong><p>Synchronisation temps réel et bilan tactique illimité.</p></div>
+        <div class="free-card"><div class="free-card-icon"><i class="fa-solid fa-crown"></i></div><strong>ChessAnalyx Studio</strong><p>Synchronisation temps réel et bilan tactique illimité.</p></div>
         <button class="nav-item" data-page="settings"><span class="nav-icon"><i class="fa-solid fa-gear"></i></span> Paramètres</button>
         <div class="user-mini"><div class="avatar" id="user-avatar">C</div><div class="user-mini-info"><strong id="user-name">Mon compte</strong><span id="user-email">—</span></div><button id="logout-button" class="icon-button" title="Déconnexion" aria-label="Déconnexion"><i class="fa-solid fa-right-from-bracket"></i></button></div>
       </div>
@@ -133,11 +142,11 @@
       <header class="topbar">
         <button id="mobile-menu" class="icon-button mobile-menu" aria-label="Ouvrir le menu" title="Ouvrir le menu"><i class="fa-solid fa-bars"></i></button>
         <button id="sidebar-collapse" class="icon-button sidebar-collapse" aria-label="Réduire ou agrandir le menu" title="Réduire ou agrandir le menu"><i class="fa-solid fa-angles-left"></i></button>
-        <div class="breadcrumbs"><span>ChessReview</span><b>/</b><strong id="topbar-page">Vue d'ensemble</strong></div>
+        <div class="breadcrumbs"><span>ChessAnalyx</span><b>/</b><strong id="topbar-page">Vue d'ensemble</strong></div>
         <div class="topbar-actions">
           <span class="sync-label" id="topbar-sync-label"><i></i> Synchronisation active</span>
           <div class="profile-menu-wrap">
-            <button id="active-chess-profile" class="active-chess-profile" type="button" aria-haspopup="menu" aria-expanded="false" title="Changer de profil Chess.com">
+            <button id="active-chess-profile" class="active-chess-profile" type="button" aria-haspopup="menu" aria-expanded="false" title="Changer de profil Chess.com ou Lichess">
               <span class="active-chess-profile-dot" id="active-chess-profile-dot"><img src="images/chess-avatar-default.svg" alt="" /></span>
               <span id="active-chess-profile-name">Ajouter un profil</span>
               <i class="fa-solid fa-chevron-down"></i>
@@ -151,6 +160,7 @@
       </header>
 
       <div class="page-container">
+        <!-- ============ Vue d'ensemble ============ -->
         <section id="page-dashboard" class="page active">
           <div class="page-intro">
             <div>
@@ -161,8 +171,8 @@
             <button class="button button-primary" data-page="games"><i class="fa-solid fa-chess-board"></i> Voir mes parties</button>
           </div>
           <div class="connect-banner" id="connect-banner">
-            <div class="connect-banner-symbol"><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wN.svg" onerror="this.onerror=null;this.src='images/pieces/wn.svg'" alt="" /></div>
-            <div><strong>Commence par connecter ton profil Chess.com</strong><p>Associe ton pseudo Chess.com pour importer l'ensemble de tes parties et activer l'ajout automatique.</p></div>
+            <div class="connect-banner-symbol"><img src="images/pieces/wn.svg" alt="" /></div>
+            <div><strong>Commence par connecter ton profil Chess.com ou Lichess</strong><p>Associe ton pseudo pour importer l'ensemble de tes parties et activer l'ajout automatique.</p></div>
             <button class="button button-dark" data-page="accounts">Connecter un profil <i class="fa-solid fa-arrow-right"></i></button>
           </div>
           <div id="preload-banner" class="preload-banner hidden">
@@ -184,11 +194,16 @@
               <div id="recent-games" class="recent-games"></div>
             </section>
             <section class="panel sources-panel">
-              <div class="panel-heading"><div><h2>Profil Chess.com actif</h2><p>Statut et classements en direct</p></div><button class="icon-button" data-page="accounts" aria-label="Mes profils" title="Mes profils"><i class="fa-solid fa-ellipsis"></i></button></div>
+              <div class="panel-heading"><div><h2>Profil actif</h2><p>Statut et classements en direct</p></div><button class="icon-button" data-page="accounts" aria-label="Mes profils" title="Mes profils"><i class="fa-solid fa-ellipsis"></i></button></div>
               <div class="connected-row">
                 <div class="dashboard-profile-avatar" id="dashboard-chess-avatar"><img src="images/chess-avatar-default.svg" alt="" /></div>
                 <div><strong id="dashboard-chess-user">Non connecté</strong><span id="dashboard-chess-ratings">Ajoute un compte pour voir tes classements</span></div>
                 <span id="dashboard-chess-state" class="connection-pill">À connecter</span>
+              </div>
+              <div class="dashboard-quick-links">
+                <button type="button" class="quick-link-card" data-page="puzzles"><i class="fa-solid fa-puzzle-piece"></i><span><b>Énigme du jour</b><small>Progresse tactiquement</small></span></button>
+                <button type="button" class="quick-link-card" data-page="pgn"><i class="fa-solid fa-file-lines"></i><span><b>Lecteur PGN</b><small>Ouvre un PGN ou crée une vidéo</small></span></button>
+                <button type="button" class="quick-link-card" data-page="messages"><i class="fa-solid fa-comments"></i><span><b>Une question ?</b><small>Écris à l'équipe ChessAnalyx</small></span></button>
               </div>
             </section>
           </div>
@@ -198,11 +213,12 @@
           </section>
         </section>
 
+        <!-- ============ Profils ============ -->
         <section id="page-accounts" class="page">
           <div class="page-intro">
             <div><div class="eyebrow">SÉLECTEUR DE PROFILS</div><h1>Qui analyse aujourd'hui<span class="heading-period">?</span></h1><p>Choisis un profil pour accéder à toutes ses parties et statistiques, ou ajoutes-en un nouveau.</p></div>
           </div>
-          <div class="chess-profile-switcher netflix-profiles" id="chess-profile-switcher" aria-label="Profils Chess.com"></div>
+          <div class="chess-profile-switcher netflix-profiles" id="chess-profile-switcher" aria-label="Profils Chess.com et Lichess"></div>
           <form id="chess-connect-form" class="connect-form add-account-form hidden">
             <div class="source-pick" id="source-pick"><button type="button" class="source-opt active" data-source="chesscom"><img src="images/chesscom-mark.png" alt="Chess.com"> Chess.com</button><button type="button" class="source-opt" data-source="lichess"><img src="images/lichess.png" alt=""> Lichess</button></div>
             <label for="chess-username" id="chess-username-label">Pseudo Chess.com</label>
@@ -216,15 +232,68 @@
           <div id="chess-account-info" class="account-info hidden"></div>
         </section>
 
+        <!-- ============ Énigmes ============ -->
+        <section id="page-puzzles" class="page">
+          <div class="page-intro">
+            <div><div class="eyebrow">ENTRAÎNEMENT TACTIQUE QUOTIDIEN</div><h1>Énigmes<span class="heading-period">.</span></h1><p>Une bibliothèque enrichie chaque jour depuis les puzzles Chess.com et Lichess : commence par l'énigme du jour, puis classe les puzzles du plus facile au plus difficile.</p></div>
+            <button class="button button-primary" id="puzzle-random" type="button"><i class="fa-solid fa-shuffle"></i> Énigme au hasard</button>
+          </div>
+          <div class="puzzle-hero-grid">
+            <section class="panel puzzle-daily-card" id="puzzle-daily-card" aria-live="polite">
+              <div class="puzzle-card-loading"><span class="pay-spinner" aria-hidden="true"></span><p>Chargement de l'énigme du jour…</p></div>
+            </section>
+            <section class="panel puzzle-overview-card">
+              <div class="panel-heading"><div><h2>Bibliothèque tactique</h2><p>Mise à jour quotidienne · sources Chess.com &amp; Lichess</p></div></div>
+              <div class="puzzle-overview-stats">
+                <div><strong id="puzzle-stat-total">…</strong><span>énigmes disponibles</span></div>
+                <div><strong id="puzzle-stat-daily">…</strong><span>énigmes du jour</span></div>
+                <div><strong id="puzzle-stat-range">…</strong><span>niveaux Elo couverts</span></div>
+              </div>
+              <p class="puzzle-overview-note"><i class="fa-solid fa-circle-info"></i> Le classement par défaut va du plus facile au plus difficile, puis du plus ancien au plus récent. Chaque énigme se joue directement sur l'échiquier interactif.</p>
+              <div class="puzzle-overview-actions">
+                <button class="button button-outline" id="puzzle-start-easy" type="button"><i class="fa-solid fa-arrow-up-1-9"></i> Commencer facile</button>
+                <button class="button button-outline" id="puzzle-start-daily" type="button"><i class="fa-solid fa-calendar-day"></i> Énigme du jour</button>
+              </div>
+            </section>
+          </div>
+          <section class="puzzle-user-stats" id="puzzle-user-stats" aria-live="polite"></section>
+          <section class="panel puzzle-browser">
+            <div class="puzzle-toolbar">
+              <div class="search-wrap"><i class="fa-solid fa-magnifying-glass"></i><input id="puzzle-search" type="search" placeholder="Rechercher un thème, un identifiant, un titre…" aria-label="Rechercher une énigme" /></div>
+              <select id="puzzle-source" aria-label="Filtrer par source"><option value="all">Toutes les sources</option><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select>
+              <select id="puzzle-theme" aria-label="Filtrer par thème"><option value="all">Tous les thèmes</option></select>
+              <select id="puzzle-sort" aria-label="Trier les énigmes">
+                <option value="easy-old">Facile → difficile, puis ancien → récent</option>
+                <option value="old-easy">Ancien → récent, puis facile → difficile</option>
+                <option value="hard-easy">Difficile → facile</option>
+                <option value="daily">Énigmes du jour d'abord</option>
+              </select>
+            </div>
+            <div class="puzzle-rating-filter">
+              <label for="puzzle-min-rating">Niveau minimum <b id="puzzle-min-label">650</b></label>
+              <input id="puzzle-min-rating" type="range" min="600" max="2400" step="50" value="600" />
+              <label for="puzzle-max-rating">Niveau maximum <b id="puzzle-max-label">2600</b></label>
+              <input id="puzzle-max-rating" type="range" min="600" max="2600" step="50" value="2600" />
+              <button class="text-button" id="puzzle-reset-filters" type="button"><i class="fa-solid fa-rotate-left"></i> Réinitialiser</button>
+            </div>
+            <div class="puzzle-list-head"><span id="puzzle-count">Chargement…</span><span class="puzzle-order-note">Tri : facile → difficile, ancien → récent</span></div>
+            <div id="puzzle-list" class="puzzle-list"></div>
+            <div class="library-more-wrap"><button class="button button-outline" id="puzzle-load-more" type="button" hidden>Afficher plus d'énigmes</button></div>
+          </section>
+          <div id="puzzle-modal-root"></div>
+        </section>
+
+        <!-- ============ Lecteur PGN ============ -->
         <section id="page-pgn" class="page">
-          <div class="page-intro"><div class="eyebrow">LECTEUR PGN</div><h1>Analyse une partie PGN<span class="heading-period">.</span></h1><p>Colle un PGN ou charge un fichier .pgn : la partie s'ouvre dans l'analyse, sans être ajoutée à ta bibliothèque.</p></div>
+          <div class="page-intro"><div class="eyebrow">LECTEUR PGN &amp; PGN TO VIDEO</div><h1>Analyse une partie PGN<span class="heading-period">.</span></h1><p>Colle un PGN ou charge un fichier .pgn : la partie s'ouvre dans l'analyse, sans être ajoutée à ta bibliothèque. Tu peux aussi la transformer en vidéo MP4.</p></div>
           <div class="panel pgn-panel"><div class="panel-body">
             <textarea id="pgn-input" spellcheck="false" placeholder="[White &quot;Joueur 1&quot;]&#10;[Black &quot;Joueur 2&quot;]&#10;&#10;1. e4 e5 2. Nf3 Nc6 *"></textarea>
             <div class="pgn-actions"><label class="button button-outline pgn-file"><i class="fa-solid fa-upload"></i> Charger un fichier<input id="pgn-file" type="file" accept=".pgn,.txt" hidden></label><button id="pgn-open" class="button button-primary" type="button"><i class="fa-solid fa-magnifying-glass-chart"></i> Ouvrir dans l'analyse</button></div>
-            <section class="video-export-hero"><div class="video-export-copy"><span class="video-kicker"><i class="fa-solid fa-crown"></i> EXCLUSIVITÉ PREMIUM</span><h2>Transforme tes parties en vidéos MP4.</h2><p>Un échiquier animé, les coups qui se jouent automatiquement et une vidéo prête à partager. Exporte aussi tes parties depuis ta bibliothèque.</p><button class="button button-primary" id="pgn-video-export" type="button"><i class="fa-solid fa-film"></i> Créer ma vidéo MP4</button><small>Fonction Premium · conversion vidéo chargée uniquement au lancement.</small></div><div class="video-preview-art" aria-hidden="true"><div class="video-preview-board">♜ ♞ ♝ ♛ ♚ ♝ ♞ ♜<br>♟ ♟ ♟ ♟ ♟ ♟ ♟ ♟<br>· · · · · · · ·<br>· · · · · · · ·<br>· · · ♙ · · · ·<br>· · · · · · · ·<br>♙ ♙ ♙ · ♙ ♙ ♙ ♙<br>♖ ♘ ♗ ♕ ♔ ♗ ♘ ♖</div><span><i class="fa-solid fa-circle-play"></i> GAME TO VIDEO</span></div></section>
+            <section class="video-export-hero"><div class="video-export-copy"><span class="video-kicker"><i class="fa-solid fa-crown"></i> EXCLUSIVITÉ PREMIUM</span><h2>Transforme tes parties en vidéos MP4.</h2><p>Un échiquier animé, les pièces officielles de l'analyse, ton thème d'échiquier et une vidéo prête à partager de la première à la dernière position. Exporte aussi tes parties depuis ta bibliothèque.</p><button class="button button-primary" id="pgn-video-export" type="button"><i class="fa-solid fa-film"></i> Créer ma vidéo MP4</button><small>Fonction Premium · conversion vidéo chargée uniquement au lancement.</small></div><div class="video-preview-art" aria-hidden="true"><div class="video-preview-board"><span class="vp-dark"><img src="images/pieces/br.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bn.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bb.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bq.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bk.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bb.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bn.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/br.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wr.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wn.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wb.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wq.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wk.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wb.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wn.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wr.svg" alt="" /></span></div><span class="video-preview-tag"><i class="fa-solid fa-circle-play"></i> PGN TO VIDEO</span></div></section>
           </div></div>
         </section>
 
+        <!-- ============ Bibliothèque ============ -->
         <section id="page-games" class="page">
           <div class="page-intro">
             <div><div class="eyebrow">TA COLLECTION COMPLÈTE</div><h1>Bibliothèque<span class="heading-period">.</span></h1><p id="library-subtitle">Toutes tes parties réunies, sans exception, avec mise à jour automatique.</p></div>
@@ -267,13 +336,14 @@
           </div>
         </section>
 
+        <!-- ============ Analyse ============ -->
         <section id="page-analysis" class="page">
           <div class="page-intro analysis-intro">
-            <div><div class="eyebrow">ANALYSE & EXPLORATION LIBRE</div><h1>Analyse de partie<span class="heading-period">.</span></h1><p id="analysis-subtitle">Sélectionne une partie dans ta bibliothèque pour démarrer.</p></div>
+            <div><div class="eyebrow">ANALYSE &amp; EXPLORATION LIBRE</div><h1>Analyse de partie<span class="heading-period">.</span></h1><p id="analysis-subtitle">Sélectionne une partie dans ta bibliothèque pour démarrer.</p></div>
             <button class="button button-outline" data-page="games"><i class="fa-solid fa-arrow-left"></i> Bibliothèque</button>
           </div>
           <section id="game-summary" class="panel game-summary">
-            <div class="panel-heading"><div><h2>Bilan de la partie</h2><p>Précision estimée et qualité de chaque coup, séparées entre Blancs et Noirs.</p></div><span class="summary-status">BILAN</span></div>
+            <div class="panel-heading"><div><h2>Bilan de la partie</h2><p>Précision estimée et qualité de chaque coup, séparées entre Blancs et Noirs, avec les coups brillants à revoir.</p></div><span class="summary-status">BILAN</span></div>
             <div id="game-summary-content"><div class="summary-empty">Le bilan apparaîtra ici dès que l'analyse de la partie sera lancée.</div></div>
           </section>
           <div class="analysis-layout">
@@ -287,7 +357,7 @@
                 <div class="eval-bar" id="eval-bar"><i class="eval-fill" id="eval-fill"></i><span id="eval-bar-label">—</span></div>
                 <div class="chessboard-wrap">
                   <div id="chessboard" class="chessboard">
-                    <div class="board-placeholder"><img src="https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/wN.svg" onerror="this.onerror=null;this.src='images/pieces/wn.svg'" alt="" /><span>Charge une partie pour afficher l'échiquier</span></div>
+                    <div class="board-placeholder"><img src="images/pieces/wn.svg" alt="" /><span>Charge une partie pour afficher l'échiquier</span></div>
                   </div>
                   <div id="promotion-modal" class="promotion-modal hidden" role="dialog" aria-label="Choisir une pièce de promotion"></div>
                 </div>
@@ -342,33 +412,65 @@
           </div>
         </section>
 
+        <!-- ============ Statistiques ============ -->
         <section id="page-stats" class="page">
-          <div class="page-intro"><div><div class="eyebrow">MESURE TA PROGRESSION</div><h1>Statistiques<span class="heading-period">.</span></h1><p>Indicateurs exacts calculés sur l'ensemble de ton historique.</p></div></div>
+          <div class="page-intro"><div><div class="eyebrow">MESURE TA PROGRESSION</div><h1>Statistiques<span class="heading-period">.</span></h1><p>Indicateurs exacts calculés sur l'ensemble de ton historique, complétés par les coups brillants de tes parties analysées.</p></div></div>
           <div class="stats-grid stats-grid-wide">
             <article class="metric-card"><div class="metric-top"><span>Parties jouées</span><span class="metric-icon"><i class="fa-solid fa-chess-king"></i></span></div><strong id="stats-total">0</strong><small>Total exact de la bibliothèque</small></article>
             <article class="metric-card"><div class="metric-top"><span>Taux de victoire</span><span class="metric-icon green"><i class="fa-solid fa-chart-line"></i></span></div><strong id="stats-rate">0 %</strong><small>Sur les parties terminées</small></article>
             <article class="metric-card"><div class="metric-top"><span>Victoires</span><span class="metric-icon green"><i class="fa-solid fa-check"></i></span></div><strong id="stats-wins">0</strong><small>Parties remportées</small></article>
             <article class="metric-card"><div class="metric-top"><span>Défaites</span><span class="metric-icon red"><i class="fa-solid fa-arrow-trend-down"></i></span></div><strong id="stats-losses">0</strong><small>Parties perdues</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Nulles</span><span class="metric-icon"><i class="fa-solid fa-handshake"></i></span></div><strong id="stats-draws">0</strong><small>Parties à égalité</small></article>
+            <article class="metric-card metric-card-brilliant"><div class="metric-top"><span>Coups brillants</span><span class="metric-icon teal"><i class="fa-solid fa-gem"></i></span></div><strong id="stats-brilliant">0</strong><small>Dans tes parties analysées</small></article>
           </div>
           <div class="content-grid">
             <section class="panel chart-panel"><div class="panel-heading"><div><h2>Résultats des parties</h2><p>Répartition globale sur toutes tes parties</p></div></div><div id="results-chart" class="results-chart"><div class="chart-empty">Synchronise un profil pour afficher tes statistiques.</div></div><div class="chart-legend"><span><i class="legend-win"></i> Victoires</span><span><i class="legend-draw"></i> Nulles</span><span><i class="legend-loss"></i> Défaites</span></div></section>
             <section class="panel chart-panel"><div class="panel-heading"><div><h2>Répartition par cadence</h2><p>Bullet, Blitz, Rapide et Différé</p></div></div><div id="sources-chart" class="source-breakdown"><div class="chart-empty">Pas encore de données.</div></div></section>
           </div>
+          <section class="panel brilliant-panel" id="stats-brilliant-panel">
+            <div class="panel-heading"><div><h2>Galerie des coups brillants</h2><p>Chaque sacrifice décisif repéré dans tes bilans, avec un aperçu visuel de la position.</p></div><span class="summary-status summary-status-teal"><i class="fa-solid fa-gem"></i> BRILLANTS</span></div>
+            <div id="stats-brilliant-content" class="brilliant-gallery"><div class="chart-empty">Lance le bilan d'une partie pour voir apparaître tes coups brillants.</div></div>
+          </section>
         </section>
 
+        <!-- ============ Messages ============ -->
+        <section id="page-messages" class="page">
+          <div class="page-intro"><div><div class="eyebrow">SUPPORT &amp; MESSAGERIE</div><h1>Messages<span class="heading-period">.</span></h1><p>Écris directement à l'équipe ChessAnalyx : ta conversation est privée et chaque réponse arrive dans cet espace.</p></div><button class="button button-outline" id="messages-refresh" type="button"><i class="fa-solid fa-arrows-rotate"></i> Actualiser</button></div>
+          <div class="messages-layout">
+            <section class="panel messages-thread-panel">
+              <div class="panel-heading"><div><h2>Ma conversation</h2><p id="messages-thread-sub">Aucun message pour le moment.</p></div></div>
+              <div id="messages-list" class="messages-list" aria-live="polite"><div class="messages-empty"><i class="fa-regular fa-comments"></i><strong>La conversation commence ici</strong><p>Une question sur ton abonnement, un bug, une idée d'amélioration ? Envoie ton premier message.</p></div></div>
+            </section>
+            <section class="panel messages-compose-panel">
+              <div class="panel-heading"><div><h2>Écrire à l'équipe</h2><p>Réponse habituelle sous 24 h ouvrées.</p></div></div>
+              <form id="message-form" class="message-form">
+                <label for="message-subject">Objet</label>
+                <input id="message-subject" type="text" maxlength="120" placeholder="Ex. Question sur mon abonnement" required />
+                <label for="message-category">Catégorie</label>
+                <select id="message-category"><option value="general">Question générale</option><option value="billing">Abonnement &amp; paiement</option><option value="bug">Signaler un problème</option><option value="idea">Suggestion d'amélioration</option></select>
+                <label for="message-text">Message</label>
+                <textarea id="message-text" rows="6" maxlength="4000" placeholder="Décris ta demande avec le plus de détails utile…" required></textarea>
+                <div class="message-form-foot"><span id="message-chars">0 / 4000</span><button class="button button-primary" id="message-send" type="submit"><i class="fa-solid fa-paper-plane"></i> Envoyer le message</button></div>
+              </form>
+              <p class="messages-contact-note"><i class="fa-solid fa-envelope"></i> Tu peux aussi écrire à <a href="mailto:contact@chessanalyx.com">contact@chessanalyx.com</a>.</p>
+            </section>
+          </div>
+        </section>
+
+        <!-- ============ Paramètres ============ -->
         <section id="page-settings" class="page">
-          <div class="page-intro"><div><div class="eyebrow">PERSONNALISATION</div><h1>Paramètres<span class="heading-period">.</span></h1><p>Configure ton espace ChessReview.</p></div></div>
+          <div class="page-intro"><div><div class="eyebrow">PERSONNALISATION</div><h1>Paramètres<span class="heading-period">.</span></h1><p>Configure ton espace ChessAnalyx.</p></div></div>
           <div class="settings-layout">
             <section class="panel settings-panel">
-              <div class="panel-heading"><div><h2>Apparence & Échiquier</h2><p>Personnalise ton environnement de jeu et d'analyse.</p></div></div>
+              <div class="panel-heading"><div><h2>Apparence &amp; Échiquier</h2><p>Personnalise ton environnement de jeu et d'analyse.</p></div></div>
               <div class="setting-row"><div><strong>Thème de l'application</strong><span>Choisis entre le mode sombre et clair.</span></div><div class="segmented-control"><button data-theme="dark" class="selected">Sombre</button><button data-theme="light">Clair</button></div></div>
-              <div class="setting-row board-style-setting"><div><strong>Style de l’échiquier</strong><span>Choisis un ensemble harmonisé : les points de déplacement restent contrastés sur les deux couleurs.</span></div><div class="board-style-grid" id="board-style-grid"><button type="button" class="board-style-option selected" data-board-style="wood-dark"><span class="board-style-preview wood-dark"><i></i><i></i><i></i><i></i></span><strong>Bois foncé</strong><small>Crème & marron profond</small></button><button type="button" class="board-style-option" data-board-style="walnut"><span class="board-style-preview walnut"><i></i><i></i><i></i><i></i></span><strong>Noyer</strong><small>Beige & brun sombre</small></button><button type="button" class="board-style-option" data-board-style="green"><span class="board-style-preview green"><i></i><i></i><i></i><i></i></span><strong>Vert classique</strong><small>Ivoire & vert forêt</small></button><button type="button" class="board-style-option" data-board-style="obsidian"><span class="board-style-preview obsidian"><i></i><i></i><i></i><i></i></span><strong>Obsidienne</strong><small>Gris clair & noir profond</small></button><button type="button" class="board-style-option" data-board-style="classic"><span class="board-style-preview classic"><i></i><i></i><i></i><i></i></span><strong>Classique</strong><small>Bois traditionnel</small></button></div></div>
+              <div class="setting-row board-style-setting"><div><strong>Style de l’échiquier</strong><span>Choisis un ensemble harmonisé : les points de déplacement restent contrastés sur les deux couleurs.</span></div><div class="board-style-grid" id="board-style-grid"><button type="button" class="board-style-option selected" data-board-style="wood-dark"><span class="board-style-preview wood-dark"><i></i><i></i><i></i><i></i></span><strong>Bois foncé</strong><small>Crème &amp; marron profond</small></button><button type="button" class="board-style-option" data-board-style="walnut"><span class="board-style-preview walnut"><i></i><i></i><i></i><i></i></span><strong>Noyer</strong><small>Beige &amp; brun sombre</small></button><button type="button" class="board-style-option" data-board-style="green"><span class="board-style-preview green"><i></i><i></i><i></i><i></i></span><strong>Vert classique</strong><small>Ivoire &amp; vert forêt</small></button><button type="button" class="board-style-option" data-board-style="obsidian"><span class="board-style-preview obsidian"><i></i><i></i><i></i><i></i></span><strong>Obsidienne</strong><small>Gris clair &amp; noir profond</small></button><button type="button" class="board-style-option" data-board-style="classic"><span class="board-style-preview classic"><i></i><i></i><i></i><i></i></span><strong>Classique</strong><small>Bois traditionnel</small></button></div></div>
+              <div class="setting-row piece-set-setting"><div><strong>Style des pièces</strong><span>Choisis parmi 5 jeux de pièces locaux : échiquier, analyse, énigmes, aperçus et vidéo MP4 utilisent tous le même style.</span></div><div class="piece-set-grid" id="piece-set-grid" role="radiogroup" aria-label="Style des pièces"></div></div>
               <div class="setting-row"><div><strong>Orientation automatique</strong><span>Orienter automatiquement l'échiquier vers ton camp.</span></div><label class="switch"><input id="auto-orientation" type="checkbox" checked/><span class="switch-track"></span></label></div>
               <div class="setting-row"><div><strong>Afficher les coups légaux</strong><span>Afficher les points d'aide sur les cases autorisées lorsque tu sélectionnes une pièce.</span></div><label class="switch"><input id="show-legal-moves" type="checkbox" checked/><span class="switch-track"></span></label></div>
               <div class="setting-row"><div><strong>Langue</strong><span>Choisis la langue de l'interface et des e-mails.</span></div><div class="segmented-control" id="lang-switch"><button type="button" data-lang-choice="en">English</button><button type="button" data-lang-choice="fr">Français</button></div></div>
-              <div class="setting-row"><div><strong>Recevoir les actualités et offres ChessReview</strong><span>Facultatif. Tu peux te désinscrire à tout moment.</span></div><label class="switch"><input id="marketing-consent" type="checkbox"/><span class="switch-track"></span></label></div>
-              <div class="setting-row"><div><strong>Où as-tu découvert ChessReview ?</strong><span>Cette réponse nous aide à comprendre nos canaux d'acquisition.</span></div><select id="acquisition-source" class="settings-select"><option value="">Choisir…</option><option value="google">Google / moteur de recherche</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></div>
-              
+              <div class="setting-row"><div><strong>Recevoir les actualités et offres ChessAnalyx</strong><span>Facultatif, désactivé par défaut. Tu peux te désinscrire à tout moment.</span></div><label class="switch"><input id="marketing-consent" type="checkbox"/><span class="switch-track"></span></label></div>
+              <div class="setting-row"><div><strong>Où as-tu découvert ChessAnalyx ?</strong><span>Cette réponse nous aide à comprendre nos canaux d'acquisition.</span></div><select id="acquisition-source" class="settings-select"><option value="">Choisir…</option><option value="google">Google / moteur de recherche</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></div>
               <button id="save-settings" class="button button-primary">Enregistrer les préférences</button>
             </section>
             <section class="panel settings-panel" id="plan-panel">
@@ -376,16 +478,33 @@
               <div id="plan-panel-body"></div>
             </section>
             <section class="panel settings-panel">
-              <div class="panel-heading"><div><h2>Mon Compte</h2><p>Informations de ton espace ChessReview.</p></div></div>
+              <div class="panel-heading"><div><h2>Mon Compte</h2><p>Informations de ton espace ChessAnalyx.</p></div></div>
               <div class="profile-row"><div class="avatar avatar-large" id="settings-avatar">C</div><div><strong id="settings-name">Mon compte</strong><span id="settings-email">—</span></div></div>
-              <div class="setting-row"><div><strong>Contact</strong><span>Une question ou un problème ?</span></div><a class="button button-outline" href="mailto:MedagDev@outlook.com">MedagDev@outlook.com</a></div><div class="setting-row"><div><strong>Déconnexion</strong><span>Fermer ta session sur cet appareil.</span></div><button id="settings-logout" class="button button-outline">Se déconnecter</button></div>
+              <div class="setting-row"><div><strong>Messagerie</strong><span>Une question ou un problème ? Écris à l'équipe depuis ton espace.</span></div><button class="button button-outline" type="button" data-page="messages"><i class="fa-solid fa-comments"></i> Ouvrir mes messages</button></div>
+              <div class="setting-row"><div><strong>Contact</strong><span>Une question ou un problème ?</span></div><a class="button button-outline" href="mailto:contact@chessanalyx.com">contact@chessanalyx.com</a></div><div class="setting-row"><div><strong>Déconnexion</strong><span>Fermer ta session sur cet appareil.</span></div><button id="settings-logout" class="button button-outline">Se déconnecter</button></div>
             </section>
           </div>
         </section>
 
+        <!-- ============ Administration ============ -->
         <section id="page-admin" class="page">
-          <div class="page-intro"><div><div class="eyebrow">ESPACE SÉCURISÉ</div><h1>Administration<span class="heading-period">.</span></h1><p>Gestion des utilisateurs, abonnements offerts et acquisition.</p></div><button class="button button-outline" id="admin-refresh"><i class="fa-solid fa-arrows-rotate"></i> Actualiser</button></div>
-          <section class="panel admin-panel"><div class="panel-heading"><div><h2>Utilisateurs ChessReview</h2><p>Attribue manuellement un accès Basic ou Premium gratuit. Les changements sont appliqués côté serveur.</p></div></div><div class="admin-toolbar"><input id="admin-search" type="search" placeholder="Rechercher par e-mail ou nom…"><div class="admin-toolbar-actions"><span id="admin-count">—</span><button class="button button-outline" id="admin-load-more" type="button" hidden>Charger 300 de plus</button></div></div><div class="table-scroll"><table class="games-table"><thead><tr><th>UTILISATEUR</th><th>OFFRE</th><th>EXPIRATION</th><th>ACQUISITION</th><th>ATTRIBUER</th></tr></thead><tbody id="admin-users-body"><tr><td colspan="5" class="table-empty">Chargement réservé aux administrateurs.</td></tr></tbody></table></div></section><section class="panel admin-panel" id="announce-panel"><div class="panel-heading"><div><h2>Envoyer une annonce par e-mail</h2><p>Crée une campagne, prévisualise-la sur ordinateur et mobile, envoie un test, puis diffuse-la aux utilisateurs ayant donné leur accord marketing.</p></div></div><div class="announce-grid"><label>Type de message<select id="ann-kind"><option value="announcement">Annonce / nouveauté</option><option value="promotion">Promotion (avec code promo)</option></select></label><label>Code promo (promotion, facultatif)<input id="ann-code" maxlength="40" placeholder="Ex. NOEL20"></label><label>Offre valable jusqu’au (facultatif)<input id="ann-until" type="date"></label><label>Destinataires<select id="ann-audience"><option value="all">Tous les utilisateurs consentants</option><option value="free">Consentants sans abonnement</option><option value="paid">Consentants abonnés</option></select></label><label>Objet de l’e-mail<input id="ann-subject" maxlength="150" placeholder="Ex. Nouveau : export vidéo de tes parties"></label><label>Titre affiché dans le message<input id="ann-title" maxlength="120" placeholder="Ex. L’export MP4 est arrivé"></label><label class="ann-wide">Message (ligne vide = nouveau paragraphe)<textarea id="ann-message" maxlength="4000" rows="6" placeholder="Écris ton annonce ici…"></textarea></label><label>Texte du bouton (facultatif)<input id="ann-cta" maxlength="40" placeholder="Découvrir"></label><label>Lien du bouton (https://… ou /)<input id="ann-url" maxlength="500" placeholder="https://"></label></div><div class="announce-actions"><button class="button button-outline" id="ann-preview" type="button">Aperçu</button><button class="button button-dark" id="ann-test" type="button">M’envoyer un test</button><button class="button button-primary" id="ann-send" type="button">Envoyer</button></div><p id="ann-status" class="announce-status"></p><iframe id="ann-frame" class="announce-frame" title="Aperçu de l’annonce" sandbox="" hidden></iframe></section>
+          <div class="page-intro"><div><div class="eyebrow">ESPACE SÉCURISÉ</div><h1>Administration<span class="heading-period">.</span></h1><p>Gestion des utilisateurs, abonnements offerts, messages clients et acquisition.</p></div><button class="button button-outline" id="admin-refresh"><i class="fa-solid fa-arrows-rotate"></i> Actualiser</button></div>
+          <section class="panel admin-panel"><div class="panel-heading"><div><h2>Utilisateurs ChessAnalyx</h2><p>Attribue manuellement un accès Basic ou Premium gratuit. Les changements sont appliqués côté serveur.</p></div></div><div class="admin-toolbar"><input id="admin-search" type="search" placeholder="Rechercher par e-mail ou nom…"><div class="admin-toolbar-actions"><span id="admin-count">—</span><button class="button button-outline" id="admin-load-more" type="button" hidden>Charger 300 de plus</button></div></div><div class="table-scroll"><table class="games-table"><thead><tr><th>UTILISATEUR</th><th>OFFRE</th><th>EXPIRATION</th><th>ACQUISITION</th><th>ATTRIBUER</th></tr></thead><tbody id="admin-users-body"><tr><td colspan="5" class="table-empty">Chargement réservé aux administrateurs.</td></tr></tbody></table></div></section>
+          <section class="panel admin-panel" id="admin-messages-panel">
+            <div class="panel-heading"><div><h2>Messages clients</h2><p>Boîte de réception unique : lis les demandes envoyées depuis l'application et réponds directement au joueur.</p></div><button class="button button-outline button-small" id="admin-msg-refresh" type="button"><i class="fa-solid fa-arrows-rotate"></i> Actualiser</button></div>
+            <div class="admin-inbox">
+              <div class="admin-thread-list" id="admin-thread-list"><div class="chat-empty">Chargement des conversations…</div></div>
+              <div class="admin-conversation" id="admin-conversation">
+                <div id="admin-thread-head" class="admin-thread-head"><strong>Sélectionne une conversation</strong><span>Les messages des joueurs apparaissent ici.</span></div>
+                <div id="admin-thread-messages" class="admin-thread-messages"><div class="chat-empty"><i class="fa-regular fa-comments"></i><p>Aucune conversation ouverte.</p></div></div>
+                <form id="admin-reply-form" class="admin-reply-form hidden">
+                  <textarea id="admin-reply-text" rows="3" maxlength="4000" placeholder="Écris ta réponse au joueur…" required></textarea>
+                  <button class="button button-primary" id="admin-reply-send" type="submit"><i class="fa-solid fa-paper-plane"></i> Répondre</button>
+                </form>
+              </div>
+            </div>
+          </section>
+          <section class="panel admin-panel" id="announce-panel"><div class="panel-heading"><div><h2>Envoyer une annonce par e-mail</h2><p>Crée une campagne, prévisualise-la sur ordinateur et mobile, envoie un test, puis diffuse-la aux utilisateurs ayant donné leur accord marketing.</p></div></div><div class="announce-grid"><label>Type de message<select id="ann-kind"><option value="announcement">Annonce / nouveauté</option><option value="promotion">Promotion (avec code promo)</option></select></label><label>Code promo (promotion, facultatif)<input id="ann-code" maxlength="40" placeholder="Ex. NOEL20"></label><label>Offre valable jusqu’au (facultatif)<input id="ann-until" type="date"></label><label>Destinataires<select id="ann-audience"><option value="all">Tous les utilisateurs consentants</option><option value="free">Consentants sans abonnement</option><option value="paid">Consentants abonnés</option></select></label><label>Objet de l’e-mail<input id="ann-subject" maxlength="150" placeholder="Ex. Nouveau : export vidéo de tes parties"></label><label>Titre affiché dans le message<input id="ann-title" maxlength="120" placeholder="Ex. L’export MP4 est arrivé"></label><label class="ann-wide">Message (ligne vide = nouveau paragraphe)<textarea id="ann-message" maxlength="4000" rows="6" placeholder="Écris ton annonce ici…"></textarea></label><label>Texte du bouton (facultatif)<input id="ann-cta" maxlength="40" placeholder="Découvrir"></label><label>Lien du bouton (https://… ou /)<input id="ann-url" maxlength="500" placeholder="https://"></label></div><div class="announce-actions"><button class="button button-outline" id="ann-preview" type="button">Aperçu</button><button class="button button-dark" id="ann-test" type="button">M’envoyer un test</button><button class="button button-primary" id="ann-send" type="button">Envoyer</button></div><p id="ann-status" class="announce-status"></p></section>
         </section>
       </div>
     </section>

@@ -34,7 +34,7 @@ export default async req => {
     if (!['preview', 'test', 'send'].includes(action)) return json(400, { error: 'Action inconnue.' });
     if (!c.subject || !c.title || !c.message) return json(400, { error: 'Objet, titre et message sont obligatoires.' });
     if (c.url) { if (c.url.startsWith('/')) c.url = base + c.url; if (!/^https:\/\//i.test(c.url)) return json(400, { error: 'Le lien du bouton doit commencer par https:// (ou /).' }); }
-    if (c.url && !c.cta) c.cta = 'Ouvrir ChessReview';
+    if (c.url && !c.cta) c.cta = 'Ouvrir ChessAnalyx';
     if (!c.url) c.cta = '';
 
     if (action === 'preview') {

@@ -51,7 +51,7 @@ export default async req => {
   const to = url.searchParams.get('sendTo');
   if (to) await step('envoi_email_test', async () => {
     const promo = url.searchParams.get('kind') === 'promo';
-    const m = buildMail(promo ? 'promotion' : 'payment_success', { name: 'Test', lang: 'fr', base: siteBase(env, req), plan: 'premium', period: 'monthly', expiresAt: Date.now() + 30 * 864e5, subject: 'Test promotion ChessReview', title: 'Test de promotion', message: 'Si tu lis ce message, l’envoi fonctionne.', code: 'TEST10', cta: 'Ouvrir', url: siteBase(env, req) + '/', unsubscribe: unsubscribeUrl('test', env) });
+    const m = buildMail(promo ? 'promotion' : 'payment_success', { name: 'Test', lang: 'fr', base: siteBase(env, req), plan: 'premium', period: 'monthly', expiresAt: Date.now() + 30 * 864e5, subject: 'Test promotion ChessAnalyx', title: 'Test de promotion', message: 'Si tu lis ce message, l’envoi fonctionne.', code: 'TEST10', cta: 'Ouvrir', url: siteBase(env, req) + '/', unsubscribe: unsubscribeUrl('test', env) });
     await deliver({ to, name: 'Test', subject: m.subject, html: m.html, text: m.text, category: promo ? 'promotional' : 'transactional', unsubscribeUrl: promo ? unsubscribeUrl('test', env) : '', tag: 'diagnostic' }, env);
     return `OK — e-mail ${promo ? 'promotionnel' : 'transactionnel'} envoyé à ${to}`;
   });

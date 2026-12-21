@@ -1,12 +1,14 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromCache, setDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limit, startAfter, where } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromCache, setDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limit, startAfter, where, increment, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { Chess } from 'https://esm.sh/chess.js@1.4.0';
-import { initI18n, t, getLang, getLocale, setLang, onLangChange } from './lang/i18n.js';
+import { initI18n, t, getLang, getLocale, setLang, onLangChange, translateTree } from './lang/i18n.js';
 import { PLANS, PLAN_FEATURES, PLAN_PRICES, resolveAccess, formatTimeLeft } from './plans.js';
+import seedPuzzles from './data/puzzles-seed.js';
+import { initAuthScene3D, applyScene3DSettings } from './scene3d.js';
 let billingPeriod = 'monthly';
 
-// Configuration publique de l'application cloud ChessReview.
+// Configuration publique de l'application cloud ChessAnalyx.
 const firebaseConfig = {
   apiKey: 'AIzaSyB23OBtkFEhuIoXSIbL7WrOEH6fCn8rZwo',
   authDomain: 'chessreview-0.firebaseapp.com',
@@ -17,16 +19,20 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const canonicalLink = document.createElement('link'); canonicalLink.rel = 'canonical'; canonicalLink.href = `${location.origin}${location.pathname}`; document.head.append(canonicalLink);
+// La balise canonique statique pointe vers le domaine de production ; sur les déploiements de préversion
+// (netlify.app, localhost), on la laisse inchangée pour ne pas référencer une URL temporaire.
+const canonicalLink = document.querySelector('link[rel="canonical"]');
+if (!canonicalLink) { const link = document.createElement('link'); link.rel = 'canonical'; link.href = `${location.origin}${location.pathname}`; document.head.append(link); }
 const auth = getAuth(app);
+try { auth.languageCode = getLang() === 'fr' ? 'fr' : 'en'; } catch {}
 let db;
 try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
 catch (error) { console.warn('Cache local persistant indisponible :', error); db = getFirestore(app); }
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-const $ = (selector) => document.querySelector(selector);
-const $$ = (selector) => [...document.querySelectorAll(selector)];
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 const TABLE_CHUNK = 100;
 // Jusqu'à 20 emplacements de profils (Chess.com et/ou Lichess). La limite réellement autorisée
@@ -35,14 +41,27 @@ const ACCOUNT_KEYS = Array.from({ length: 20 }, (_, i) => (i === 0 ? 'chesscom' 
 const maxProfiles = () => state.access?.maxProfiles ?? PLANS.trial.maxProfiles;
 const REVIEW_VERSION = 3;
 const DEFAULT_AVATAR = 'images/chess-avatar-default.svg';
-const PIECE_CDN = 'https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett/';
+// Toutes les pièces (analyse, mini-échiquiers, puzzles, vignettes et vidéo) proviennent du jeu local choisi dans les préférences.
+// Chaque jeu est un dossier de 12 SVG (images/pieces/<jeu>/), aucun CDN externe n'est utilisé.
+const PIECE_SETS = {
+  classic:  { name: 'Classique',   desc: 'Épuré, plat et très lisible',        folder: '' },
+  cburnett: { name: 'Tournoi',     desc: 'Le grand classique des tournois',    folder: 'cburnett/' },
+  staunton: { name: 'Staunton 3D', desc: 'Ivoire & ébène, relief travaillé',   folder: 'staunton/' },
+  neo:      { name: 'Néo',         desc: 'Géométrique et moderne',             folder: 'neo/' },
+  neon:     { name: 'Néon',        desc: 'Verre lumineux cyan & magenta',      folder: 'neon/' }
+};
+const PIECE_SETS_PUBLIC = ['staunton', 'neo', 'neon', 'cburnett', 'classic'];
+const DEFAULT_PIECE_SET = 'staunton';
+const normalizePieceSet = value => (PIECE_SETS[value] ? value : DEFAULT_PIECE_SET);
+const pieceSrc = (color, type) => `images/pieces/${PIECE_SETS[normalizePieceSet(state?.settings?.pieceSet)].folder}${color}${type}.svg`;
+const MOVE_BADGE_SRC = cls => `images/move-badges/${cls}.svg`;
 const emptyTotals = () => ({ total: 0, wins: 0, losses: 0, draws: 0, analysed: 0 });
 
 const state = {
   user: null, profile: {}, pendingWelcome: false, currentGame: null, currentChess: null,
   verboseMoves: [], ply: 0, flipped: false, startFen: null, startColor: 'w', bookPly: 0,
   authMode: 'login', theme: 'dark',
-  settings: { boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f', autoOrientation: true, showLegalMoves: true, analysisDepth: 16, marketingConsent: false, acquisitionSource: '' },
+  settings: { boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f', pieceSet: 'staunton', autoOrientation: true, showLegalMoves: true, analysisDepth: 16, marketingConsent: false, acquisitionSource: '', lang: 'fr', onboardingCompleted: false },
   pool: null, enginePromise: null, engineLabel: '', engineBusy: false, analysisRun: 0,
   analysis: [], series: [], accuracy: null, startEw: undefined,
   activeChessAccountKey: 'chesscom', buckets: {}, syncStatus: {}, deleteArmed: null, addingProfile: false,
@@ -52,7 +71,7 @@ const state = {
   engineReply: false, retryMode: null, pendingPromotion: null,
   userMarks: new Set(), userArrows: [],
   tableLimit: TABLE_CHUNK, livePollTimer: null, lastLiveCheck: 0,
-  opponentAvatars: new Map()
+  opponentAvatars: new Map(), currentPage: 'dashboard', pendingPly: 0
 };
 
 function bucket(key = state.activeChessAccountKey) {
@@ -149,7 +168,7 @@ function formatTimeControl(raw = '') {
 }
 
 // ---------------- Stockage local haute capacité (1000 / 10 000+ parties instantanées) ----------------
-const GAMES_DB_NAME = 'chessreview-games-v1';
+const GAMES_DB_NAME = 'chessanalyx-games-v1';
 let gamesDbPromise = null;
 function openGamesDb() {
   if (gamesDbPromise) return gamesDbPromise;
@@ -250,7 +269,7 @@ $('#auth-form').addEventListener('submit', async (event) => {
         accounts: { chesscom: null },
         activeChessAccountKey: 'chesscom', settings: state.settings
       }, { merge: true });
-      toast('Ton compte ChessReview est prêt.');
+      toast('Ton compte ChessAnalyx est prêt.');
     } else {
       await signInWithEmailAndPassword(auth, email, password);
       toast('Connexion réussie.');
@@ -265,8 +284,23 @@ $('#google-login').addEventListener('click', async () => {
 $('#forgot-password').addEventListener('click', async () => {
   const email = $('#auth-email').value.trim();
   if (!email) return toast('Entre ton adresse e-mail avant de demander la réinitialisation.', 'error');
-  try { await sendPasswordResetEmail(auth, email); toast('E-mail de réinitialisation envoyé.'); }
-  catch (error) { toast(authError(error), 'error'); }
+  const button = $('#forgot-password');
+  setBusy(button, true, 'Envoi…');
+  try {
+    // E-mail de réinitialisation entièrement aux couleurs de ChessAnalyx, dans la langue choisie.
+    // Si la fonction n'est pas disponible (aperçu local, e-mails non configurés), on bascule sur l'e-mail Firebase.
+    let sent = false;
+    try {
+      const res = await fetch('/.netlify/functions/password-reset', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, lang: getLang() })
+      });
+      sent = res.ok;
+    } catch {}
+    if (!sent) await sendPasswordResetEmail(auth, email);
+    toast('E-mail de réinitialisation envoyé. Consulte ta boîte de réception.');
+  } catch (error) { toast(authError(error), 'error'); }
+  finally { setBusy(button, false); }
 });
 function authError(error) {
   const map = {
@@ -320,13 +354,16 @@ function applyProfile(data) {
   state.profile = { ...data };
   const baseAccounts = Object.fromEntries(ACCOUNT_KEYS.map(k => [k, null]));
   state.profile.accounts = { ...baseAccounts, ...(data.accounts || {}) };
+  // Jeu de pièces choisi avant connexion (écran d'accueil) : utilisé si le profil n'en a pas encore enregistré.
+  let preferredPieceSet = null; try { preferredPieceSet = localStorage.getItem('cr:pieceSet'); } catch {}
   state.settings = {
-    boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f',
+    boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f', pieceSet: normalizePieceSet(preferredPieceSet || DEFAULT_PIECE_SET),
     autoOrientation: true, showLegalMoves: true, analysisDepth: 16,
-    marketingConsent: false, acquisitionSource: '', ...(data.settings || {})
+    marketingConsent: false, acquisitionSource: '', onboardingCompleted: false, ...(data.settings || {})
   };
   // Les anciennes palettes libres sont remplacées par des styles cohérents.
   if (!['wood-dark', 'walnut', 'green', 'obsidian', 'classic'].includes(state.settings.boardStyle)) state.settings.boardStyle = 'wood-dark';
+  state.settings.pieceSet = normalizePieceSet(state.settings.pieceSet);
   if (state.settings.autoOrientation === undefined) state.settings.autoOrientation = true;
   if (state.settings.showLegalMoves === undefined) state.settings.showLegalMoves = true;
   state.theme = data.theme || 'dark';
@@ -446,7 +483,7 @@ function showProfilePicker() {
   }
   overlay.innerHTML = `
     <div class="profile-pick-dialog">
-      <div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div>
+      <div class="profile-pick-brand"><img src="images/chessanalyx-mark.svg" alt=""><span>ChessAnalyx</span></div>
       <h2>Qui joue aujourd’hui ?</h2>
       <p>Choisis le profil dont tu veux retrouver les parties.</p>
       <div class="profile-pick-grid">
@@ -462,17 +499,18 @@ function showProfilePicker() {
       </div>
       <p class="profile-pick-hint">Tu pourras changer de profil à tout moment.</p>
     </div>`;
-  overlay.addEventListener('click', event => {
+  // Propriété (et non addEventListener) : showProfilePicker peut être rappelée, sans jamais empiler les écouteurs.
+  overlay.onclick = event => {
     const button = event.target.closest('[data-pick-profile]');
     if (!button) return;
     playProfileIntroSound();
     const key = button.dataset.pickProfile;
     overlay.remove();
     if (key !== state.activeChessAccountKey) switchAccount(key);
-  });
+  };
 }
 
-// ---------------- Offres : essai gratuit (3 jours · 2 profils), Basic (10), Premium (20) ----------------
+// ---------------- Offres : essai gratuit (7 jours · 2 profils), Basic (10), Premium (20) ----------------
 function computeAccess() {
   const created = Date.parse(auth.currentUser?.metadata?.creationTime || '') || state.profile?.createdAt || null;
   return resolveAccess({ createdAtMs: created, subscription: state.profile?.subscription || null });
@@ -556,9 +594,9 @@ function showPlans({ blocking = false } = {}) {
   };
   overlay.innerHTML = `
     <div class="plans-dialog">
-      <div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div>
+      <div class="profile-pick-brand"><img src="images/chessanalyx-mark.svg" alt=""><span>ChessAnalyx</span></div>
       <h2>${title}</h2>
-      <p>Choisis une offre pour continuer à utiliser ChessReview. Tes profils et tes parties sont conservés.</p>
+      <p>Choisis une offre pour continuer à utiliser ChessAnalyx. Tes profils et tes parties sont conservés.</p>
       <div class="billing-toggle" role="group" aria-label="Durée"><button type="button" data-billing="monthly" class="${billingPeriod === 'monthly' ? 'on' : ''}">Mensuel</button><button type="button" data-billing="annual" class="${billingPeriod === 'annual' ? 'on' : ''}">Annuel</button></div>
       <div class="plan-grid">${card('basic')}${card('premium')}</div>
       <p class="plan-hint">Paiement sécurisé par Maketou, en dollars US. Compte : <b data-no-i18n>${escapeHTML(state.user?.email || '')}</b></p>
@@ -622,7 +660,7 @@ function showDeviceProfilePicker() {
   $('#profile-pick-overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.id = 'profile-pick-overlay'; overlay.className = 'profile-pick-overlay'; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
-  overlay.innerHTML = `<div class="profile-pick-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div>
+  overlay.innerHTML = `<div class="profile-pick-dialog"><div class="profile-pick-brand"><img src="images/chessanalyx-mark.svg" alt=""><span>ChessAnalyx</span></div>
     <h2>Qui joue aujourd’hui ?</h2><p>Choisis un profil, puis reconnecte-toi pour retrouver ses parties.</p>
     <div class="profile-pick-grid">${data.profiles.map(a => `<button type="button" class="profile-pick-card" data-device-profile="${escapeHTML(a.key)}"><span class="profile-pick-avatar">${avatarImgHtml(a.avatar, a.username)}</span><strong>${escapeHTML(a.username)}</strong><small>${a.source === 'lichess' ? 'Lichess' : 'Chess.com'}</small></button>`).join('')}</div>
     <p class="profile-pick-hint"><button type="button" class="text-button" data-device-other>Utiliser un autre compte</button> · <button type="button" class="text-button" data-device-forget>Retirer de cet appareil</button></p></div>`;
@@ -641,11 +679,13 @@ function startSession() {
   state.sessionReady = true; state.servicesBooted = false;
   refreshAccess();
   renderAll();
+  setTimeout(() => { void loadUserMessageSummary(); }, 900);
   if (state.access.active && !state.servicesBooted) bootServices();
 }
 function bootServices() {
   state.servicesBooted = true;
-  showProfilePicker();
+  // L'accueil progressif passe en premier : le sélecteur multi-profils s'affichera juste après sa fermeture.
+  if (state.profile.settings?.onboardingCompleted) showProfilePicker();
   setTimeout(() => ensureEngine().catch(error => console.warn('Préchargement moteur :', error)), 600);
   resumePendingDeletes();
   startLiveWatcher();
@@ -702,10 +742,10 @@ $('#settings-logout')?.addEventListener('click', logout);
 // Service Worker optionnel pour veille / notification de synchronisation
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(reg => {
-    reg.periodicSync?.register?.('chessreview-periodic-sync', { minInterval: 15 * 60 * 1000 }).catch(() => {});
+    reg.periodicSync?.register?.('chessanalyx-periodic-sync', { minInterval: 15 * 60 * 1000 }).catch(() => {});
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', event => {
-    if (event.data?.type === 'chessreview:bg-sync' && state.user && activeChessAccount()) void checkLiveNewGames(true);
+    if (event.data?.type === 'chessanalyx:bg-sync' && state.user && activeChessAccount()) void checkLiveNewGames(true);
   });
 }
 
@@ -1796,7 +1836,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') clos
 
 function updateUserUI() {
   const name = displayName(state.user); const initial = name.charAt(0).toUpperCase();
-  $('#user-name').textContent = name; $('#user-email').textContent = state.user?.email || 'Compte ChessReview';
+  $('#user-name').textContent = name; $('#user-email').textContent = state.user?.email || 'Compte ChessAnalyx';
   const chessAvatar = activeChessAccount()?.avatar || '';
   for (const node of [$('#user-avatar'), $('#top-avatar')]) {
     if (!node) continue;
@@ -1815,15 +1855,22 @@ function updateUserUI() {
 }
 
 // ---------------- Navigation ----------------
-const pageNames = { dashboard: "Vue d'ensemble", accounts: 'Profils', pgn: 'Lecteur PGN', games: 'Bibliothèque', analysis: 'Analyse', stats: 'Statistiques', settings: 'Paramètres', admin: 'Administration' };
+const pageNames = { dashboard: "Vue d'ensemble", accounts: 'Profils', pgn: 'Lecteur PGN', games: 'Bibliothèque', analysis: 'Analyse', puzzles: 'Énigmes', messages: 'Messages', stats: 'Statistiques', settings: 'Paramètres', admin: 'Administration' };
 function navigate(page) {
-  if (!pageNames[page]) return;
+  if (!pageNames[page] || (page === 'admin' && $('#admin-nav')?.classList.contains('hidden'))) return;
+  state.currentPage = page;
   $$('.page').forEach(el => el.classList.toggle('active', el.id === `page-${page}`));
   $$('.nav-item[data-page]').forEach(el => el.classList.toggle('active', el.dataset.page === page));
   $('#topbar-page').textContent = pageNames[page];
   $('#sidebar').classList.remove('open');
+  document.body.classList.remove('nav-open');
   if (page === 'games') renderGames();
   if (page === 'stats') renderStats();
+  if (page === 'puzzles') void initPuzzlesPage();
+  if (page === 'messages') void openMessagesPage();
+  else stopMessagePolling();
+  if (page === 'admin') void loadAdminThreads();
+  try { history.replaceState(null, '', page === 'dashboard' ? location.pathname + location.search : `#${page}`); } catch {}
 }
 document.addEventListener('click', (event) => {
   const pageTarget = event.target.closest('[data-page]');
@@ -2014,6 +2061,13 @@ $('#sync-library')?.addEventListener('click', async event => {
 });
 
 document.addEventListener('click', (event) => {
+  const brilliant = event.target.closest('[data-brilliant-game]');
+  if (brilliant) {
+    const id = brilliant.dataset.brilliantGame, ply = Number(brilliant.dataset.brilliantPly) || 0;
+    openGame(id);
+    if (ply > 0) requestAnimationFrame(() => { if (state.currentGame?.id === id) goToPly(ply); });
+    return;
+  }
   const target = event.target.closest('[data-open-game]');
   if (target) openGame(target.dataset.openGame);
 });
@@ -2044,6 +2098,64 @@ function renderStats() {
         { name: 'Différé', count: byCat.daily }
       ].map(row => `<div class="source-line"><div><strong>${row.name}</strong><span>${formatNumber(row.count)} partie(s)</span></div><div class="source-track"><i style="width:${Math.round(row.count / maxCat * 100)}%"></i></div></div>`).join('')
     : '<div class="chart-empty">Connecte un profil pour voir la répartition par cadence.</div>';
+
+  const brilliants = collectBrilliantMoves();
+  const brilliantCount = $('#stats-brilliant');
+  if (brilliantCount) brilliantCount.textContent = formatNumber(brilliants.length);
+  const gallery = $('#stats-brilliant-content');
+  if (gallery) {
+    gallery.innerHTML = brilliants.length
+      ? brilliants.slice(0, 24).map((b, index) => `
+        <button type="button" class="brilliant-card" data-brilliant-game="${escapeHTML(b.game.id)}" data-brilliant-ply="${b.ply}" title="Revoir ce coup brillant dans l'analyse">
+          <div class="brilliant-thumb">${miniBoardMarkup(b.fenAfter, { flipped: b.color === 'b', lastMove: b.move, cls: 'brilliant' })}</div>
+          <div class="brilliant-card-body">
+            <span class="brilliant-index">#${index + 1} · ${b.move.color === 'w' ? 'Blancs' : 'Noirs'} · coup ${Math.ceil(b.ply / 2)}</span>
+            <strong><span class="brilliant-san">${escapeHTML(b.san)}</span> <span class="brilliant-gem">!!</span></strong>
+            <small>${escapeHTML(b.game.white || 'Blancs')} vs ${escapeHTML(b.game.black || 'Noirs')}${b.item?.acc != null ? ` · précision ${Number(b.item.acc).toFixed(0)} %` : ''}</small>
+            <span class="brilliant-open">Revoir la position <i class="fa-solid fa-arrow-right"></i></span>
+          </div>
+        </button>`).join('')
+      : `<div class="chart-empty"><i class="fa-solid fa-gem"></i> Lance le bilan d'une partie pour voir apparaître tes coups brillants.</div>`;
+  }
+}
+
+function miniBoardMarkup(fen, { flipped = false, lastMove = null, cls = '' } = {}) {
+  let board;
+  try { board = new Chess(fen).board(); } catch { return ''; }
+  const styleKey = BOARD_STYLES[state.settings?.boardStyle] ? state.settings.boardStyle : 'wood-dark';
+  const palette = BOARD_STYLES[styleKey] || BOARD_STYLES['wood-dark'];
+  const ranks = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const files = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  let cells = '';
+  for (const r of ranks) for (const c of files) {
+    const piece = board[r][c];
+    const isDark = (r + c) % 2 === 1;
+    const square = 'abcdefgh'[c] + (8 - r);
+    const mark = lastMove && (lastMove.from === square || lastMove.to === square);
+    cells += `<span class="mbp-square${isDark ? ' dark' : ' light'}${mark ? ' last' : ''}${mark && lastMove.to === square && cls ? ` ${cls}` : ''}">${piece ? `<img src="${pieceSrc(piece.color, piece.type)}" alt="" draggable="false" />` : ''}${mark && lastMove.to === square && cls === 'brilliant' ? '<img class="mbp-badge" src="' + MOVE_BADGE_SRC('brilliant') + '" alt="" />' : ''}</span>`;
+  }
+  return `<div class="mini-board-preview${flipped ? ' flipped' : ''}" style="--ml:${palette.light};--md:${palette.dark}" role="img" aria-label="Aperçu de la position">${cells}</div>`;
+}
+
+// Parcourt les bilans enregistrés et reconstruit la position exacte après chaque coup brillant.
+function collectBrilliantMoves() {
+  const out = [];
+  for (const game of state.games || []) {
+    if (!Array.isArray(game.analysis) || !game.analysis.some(item => item?.cls === 'brilliant')) continue;
+    const parsed = parseGamePgn(game.pgn); if (!parsed) continue;
+    const moves = parsed.history({ verbose: true });
+    if (moves.length !== game.analysis.length) continue;
+    const fenHeader = String(game.pgn || '').match(/^\[FEN\s+"([^"]+)"\]/mi);
+    let replay; try { replay = fenHeader ? new Chess(fenHeader[1]) : new Chess(); } catch { continue; }
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      const ok = replay.move(m.san);
+      if (!ok) break;
+      const item = game.analysis[i];
+      if (item?.cls === 'brilliant') out.push({ game, ply: i + 1, san: item.san || m.san, move: m, item, fenAfter: replay.fen(), color: m.color });
+    }
+  }
+  return out.filter(b => b.game.reviewable !== false);
 }
 
 // ---------------- Sons officiels d'échecs ----------------
@@ -2179,9 +2291,15 @@ function evaluateMove({ index, san, uci, fenBefore, fenAfter, before, after, leg
   else key = 'blunder';
 
   if (key === 'best' || key === 'excellent') {
-    const alreadyWinning = altWin !== null && altWin >= 0.80;
-    if (wpAfter >= 0.42 && wpBest < 0.92 && !alreadyWinning && isPieceSacrifice(fenBefore, san)) key = 'brilliant';
-    else if (key === 'best' && altWin !== null && wpBest - altWin >= 0.20 && wpBest > 0.10 && wpBest < 0.93 && !(prevMove?.captured && played && prevMove.to === played.to)) key = 'great';
+    // Critères « à la Chess.com » : un vrai sacrifice matériel, meilleur (ou quasi seul bon) coup,
+    // la position n'était pas déjà gagnante sans le sacrifice, et l'avantage obtenu est réel.
+    const bestGap = altWin === null ? 1 : wpBest - altWin;
+    const isSacrifice = (isTop || loss <= 0.005) && isPieceSacrifice(fenBefore, san);
+    const alreadyWinning = altWin === null ? wpBest >= 0.85 : altWin >= 0.72;
+    // Sacrifice gagnant classique (éval non décisive avant) ou sacrifice de mat forcé quand seule cette suite gagne.
+    const winningEnough = wpBest < 0.97 || (wpAfter >= 0.97 && bestGap >= 0.12);
+    if (isSacrifice && wpAfter >= 0.45 && winningEnough && !alreadyWinning && wpBest - wpAfter <= 0.06 && bestGap >= 0.06) key = 'brilliant';
+    else if (key === 'best' && altWin !== null && bestGap >= 0.20 && wpBest > 0.10 && wpBest < 0.93 && !(prevMove?.captured && played && prevMove.to === played.to)) key = 'great';
   }
   if ((key === 'inaccuracy' || key === 'mistake') && prevLoss >= 0.10 && wpBest >= 0.65 && wpAfter < 0.62) key = 'miss';
 
@@ -2350,7 +2468,7 @@ function cancelAnalysis() {
   }
 }
 
-const REVIEW_CACHE_DB = 'chessreview-analysis-cache-v2';
+const REVIEW_CACHE_DB = 'chessanalyx-analysis-cache-v2';
 let reviewCacheDbPromise;
 function openReviewCache() {
   return new Promise(resolve => {
@@ -2480,7 +2598,7 @@ function resetAnalysisView({ goToLibrary = false, keepPage = false } = {}) {
     retryMode: null, pendingPromotion: null, userMarks: new Set(), userArrows: []
   });
   const board = $('#chessboard');
-  if (board) board.innerHTML = `<div class="board-placeholder"><img src="${PIECE_CDN}wN.svg" onerror="this.onerror=null;this.src='images/pieces/wn.svg'" alt="" /><span>Charge une partie pour afficher l'échiquier</span></div>`;
+  if (board) board.innerHTML = `<div class="board-placeholder"><img src="${pieceSrc('w', 'n')}" alt="" /><span>Charge une partie pour afficher l'échiquier</span></div>`;
   const list = $('#move-list'); if (list) list.innerHTML = '<div class="empty-state compact"><div class="empty-icon"><i class="fa-solid fa-chess-knight"></i></div><strong>En attente d\'une partie</strong><p>Les coups et tes variantes apparaîtront ici.</p></div>';
   const summaryEl = $('#game-summary-content'); if (summaryEl) summaryEl.innerHTML = '<div class="summary-empty">Le bilan apparaîtra ici dès que l\'analyse de la partie sera lancée.</div>';
   $('#coach-box')?.classList.add('hidden');
@@ -2654,9 +2772,7 @@ function renderBoard() {
       const image = document.createElement('img');
       image.className = 'piece-image';
       image.draggable = true;
-      const code = ({ k: 'K', q: 'Q', r: 'R', b: 'B', n: 'N', p: 'P' })[piece.type];
-      image.src = `${PIECE_CDN}${piece.color}${code}.svg`;
-      image.onerror = () => { image.onerror = null; image.src = `images/pieces/${piece.color}${piece.type}.svg`; };
+      image.src = pieceSrc(piece.color, piece.type);
       image.alt = `${piece.color === 'w' ? 'Blanche' : 'Noire'} ${({ k: 'roi', q: 'dame', r: 'tour', b: 'fou', n: 'cavalier', p: 'pion' })[piece.type]}`;
       square.append(image);
     }
@@ -2750,10 +2866,7 @@ function showPromotionPicker(from, to, color) {
   const modal = $('#promotion-modal'); if (!modal) return;
   state.pendingPromotion = { from, to };
   const pieces = [['q', 'Dame'], ['r', 'Tour'], ['b', 'Fou'], ['n', 'Cavalier']];
-  modal.innerHTML = pieces.map(([p, label]) => {
-    const code = p.toUpperCase();
-    return `<button type="button" class="promotion-choice" data-promo="${p}" title="Promouvoir en ${label}"><img src="${PIECE_CDN}${color}${code}.svg" onerror="this.onerror=null;this.src='images/pieces/${color}${p}.svg'" alt="${label}"></button>`;
-  }).join('');
+  modal.innerHTML = pieces.map(([p, label]) => `<button type="button" class="promotion-choice" data-promo="${p}" title="Promouvoir en ${label}"><img src="${pieceSrc(color, p)}" alt="${label}"></button>`).join('');
   modal.classList.remove('hidden');
 }
 $('#promotion-modal')?.addEventListener('click', event => {
@@ -3059,8 +3172,35 @@ function renderGameSummary() {
     return `<div class="review-row ${w + b ? '' : 'zero'}"><span class="review-label" style="--c:${meta.color}"><img src="images/move-badges/${key}.svg" alt="" onerror="this.style.display='none'"/>${meta.label}</span><b class="${w ? 'has' : ''}">${w}</b><b class="${b ? 'has' : ''}">${b}</b></div>`;
   }).join('');
   const done = items.length === total && state.analysis.every(Boolean);
-  target.innerHTML = `<div class="review-players"><div class="review-player"><span>${escapeHTML(state.currentGame.white)}</span><strong class="acc-white">${fmt(acc.w)}</strong><small>Précision</small></div><div class="review-player"><span>${escapeHTML(state.currentGame.black)}</span><strong class="acc-black">${fmt(acc.b)}</strong><small>Précision</small></div></div>${evalGraphMarkup()}<div class="summary-count-head"><span>Classement des coups</span><span>Blancs</span><span>Noirs</span></div><div class="summary-categories review-table">${rows}</div><div class="summary-foot">${items.length} / ${total} demi-coups évalués · ${done ? 'Bilan complet' : items.length ? 'Analyse en cours' : 'Exploration libre'}<br>Précision calculée coup par coup à partir de l’évaluation positionnelle.</div>`;
+  const brilliantSpots = currentBrilliantSpots();
+  const totalBrilliant = counts.w.brilliant + counts.b.brilliant;
+  const brilliantHead = `<div class="summary-brilliant-head"><div><span class="brilliant-kicker"><i class="fa-solid fa-gem"></i> COUPS BRILLANTS</span><strong>${totalBrilliant ? `${totalBrilliant} sacrifice${totalBrilliant > 1 ? 's' : ''} décisif${totalBrilliant > 1 ? 's' : ''} repéré${totalBrilliant > 1 ? 's' : ''}` : 'Aucun coup brillant pour le moment'}</strong><small>${totalBrilliant ? 'Clique sur un aperçu pour revoir la position sur l’échiquier.' : 'Les coups brillants apparaissent ici dès que le bilan les détecte.'}</small></div><span class="brilliant-total"><b>${totalBrilliant}</b><i class="fa-solid fa-gem"></i></span></div>`;
+  const brilliantCards = brilliantSpots.length ? `<div class="brilliant-gallery summary-brilliant-gallery">${brilliantSpots.map((b, index) => `
+    <button type="button" class="brilliant-card" data-summary-ply="${b.ply}" title="Afficher la position de ce coup brillant">
+      <div class="brilliant-thumb">${miniBoardMarkup(b.fenAfter, { flipped: b.color === 'b', lastMove: b.move, cls: 'brilliant' })}</div>
+      <div class="brilliant-card-body">
+        <span class="brilliant-index">#${index + 1} · ${b.color === 'w' ? 'Blancs' : 'Noirs'} · coup ${Math.ceil(b.ply / 2)}</span>
+        <strong><span class="brilliant-san">${escapeHTML(b.san)}</span> <span class="brilliant-gem">!!</span></strong>
+        <small>${escapeHTML(state.currentGame.white || 'Blancs')} vs ${escapeHTML(state.currentGame.black || 'Noirs')}${b.item?.acc != null ? ` · précision ${Number(b.item.acc).toFixed(0)} %` : ''}</small>
+        <span class="brilliant-open">Voir sur l'échiquier <i class="fa-solid fa-arrow-right"></i></span>
+      </div>
+    </button>`).join('')}</div>` : '';
+  target.innerHTML = `<div class="review-players"><div class="review-player"><span>${escapeHTML(state.currentGame.white)}</span><strong class="acc-white">${fmt(acc.w)}</strong><small>Précision</small></div><div class="review-player"><span>${escapeHTML(state.currentGame.black)}</span><strong class="acc-black">${fmt(acc.b)}</strong><small>Précision</small></div></div>${evalGraphMarkup()}<div class="summary-count-head"><span>Classement des coups</span><span>Blancs</span><span>Noirs</span></div><div class="summary-categories review-table">${rows}</div><div class="summary-foot">${items.length} / ${total} demi-coups évalués · ${done ? 'Bilan complet' : items.length ? 'Analyse en cours' : 'Exploration libre'}<br>Précision calculée coup par coup à partir de l’évaluation positionnelle.</div><div class="summary-brilliant">${brilliantHead}${brilliantCards}</div>`;
   updateGraphMarker();
+}
+
+// Liste les coups brillants de la partie affichée avec la position exacte qui suit chaque sacrifice.
+function currentBrilliantSpots() {
+  const out = [];
+  if (!state.verboseMoves?.length) return out;
+  let replay; try { replay = state.startFen ? new Chess(state.startFen) : new Chess(); } catch { return out; }
+  for (let i = 0; i < state.verboseMoves.length; i++) {
+    const move = state.verboseMoves[i];
+    const played = replay.move(move.san); if (!played) break;
+    const item = state.analysis[i];
+    if (item?.cls === 'brilliant') out.push({ ply: i + 1, san: item.san || move.san, move: played, item, fenAfter: replay.fen(), color: played.color });
+  }
+  return out;
 }
 
 function renderCoach() {
@@ -3142,6 +3282,8 @@ $('#move-list').addEventListener('click', event => {
   if (button) goToPly(Number(button.dataset.ply));
 });
 $('#game-summary-content').addEventListener('click', event => {
+  const spot = event.target.closest('[data-summary-ply]');
+  if (spot) { goToPly(Number(spot.dataset.summaryPly)); $('#chessboard')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   const graph = event.target.closest('#eval-graph'); if (!graph) return;
   const rect = graph.getBoundingClientRect();
   goToPly(Math.round((event.clientX - rect.left) / rect.width * state.verboseMoves.length));
@@ -3187,10 +3329,13 @@ function applySettings() {
   state.settings.boardStyle = styleKey;
   state.settings.lightSquare = BOARD_STYLES[styleKey].light;
   state.settings.darkSquare = BOARD_STYLES[styleKey].dark;
+  state.settings.pieceSet = normalizePieceSet(state.settings.pieceSet);
   document.body.classList.toggle('light-theme', state.theme === 'light');
+  document.body.dataset.pieceSet = state.settings.pieceSet;
   document.documentElement.style.setProperty('--light-square', state.settings.lightSquare);
   document.documentElement.style.setProperty('--dark-square', state.settings.darkSquare);
   $$('[data-board-style]').forEach(button => button.classList.toggle('selected', button.dataset.boardStyle === styleKey));
+  $$('[data-piece-set]').forEach(button => { const on = button.dataset.pieceSet === state.settings.pieceSet; button.classList.toggle('selected', on); button.setAttribute('aria-checked', String(on)); });
   $('#auto-orientation').checked = state.settings.autoOrientation !== false;
   const legalToggle = $('#show-legal-moves');
   if (legalToggle) legalToggle.checked = state.settings.showLegalMoves !== false;
@@ -3202,8 +3347,47 @@ function applySettings() {
   $$('[data-theme]').forEach(b => b.classList.toggle('selected', b.dataset.theme === state.theme));
   $('#theme-toggle').innerHTML = state.theme === 'dark' ? '<i class="fa-regular fa-moon"></i>' : '<i class="fa-regular fa-sun"></i>';
   $('#theme-toggle').title = state.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre';
+  applyScene3DSettings({ boardStyle: styleKey, pieceSet: state.settings.pieceSet });
+  syncAuthPromoPieces();
+  $$('[data-auth-piece]').forEach(b => { const on = b.dataset.authPiece === state.settings.pieceSet; b.classList.toggle('selected', on); b.setAttribute('aria-checked', String(on)); });
   if (state.currentChess) renderBoard();
 }
+// Écran de connexion : aperçu de l'échiquier et des pièces flottantes avec le jeu sélectionné.
+const AUTH_PROMO_FEN = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 4';
+function authPromoBoardMarkup(fen) {
+  let board; try { board = new Chess(fen).board(); } catch { return ''; }
+  let html = '';
+  for (const row of board) for (const piece of row) {
+    html += piece ? `<span><img src="${pieceSrc(piece.color, piece.type)}" alt="" draggable="false" /></span>` : '<span></span>';
+  }
+  return html;
+}
+function syncAuthPromoPieces() {
+  const mini = $('#auth-mini-board');
+  if (mini && mini.dataset.fen !== AUTH_PROMO_FEN + state.settings.pieceSet) {
+    mini.innerHTML = authPromoBoardMarkup(AUTH_PROMO_FEN);
+    mini.dataset.fen = AUTH_PROMO_FEN + state.settings.pieceSet;
+  }
+  const floatA = $('.promo-float-a img'); if (floatA) floatA.src = pieceSrc('w', 'q');
+  const floatB = $('.promo-float-b img'); if (floatB) floatB.src = pieceSrc('b', 'n');
+  const badge = $('.auth-3d-cube img'); if (badge) badge.src = pieceSrc('w', 'n');
+}
+function renderAuthPieceOptions() {
+  const root = $('#auth-piece-options'); if (!root) return;
+  root.innerHTML = PIECE_SETS_PUBLIC.map(key => {
+    const set = PIECE_SETS[key];
+    return `<button type="button" role="radio" aria-checked="false" class="auth-piece-opt" data-auth-piece="${key}" title="${escapeHTML(set.name)}"><img src="images/pieces/${set.folder}wk.svg" alt="" loading="lazy" draggable="false" /><span>${escapeHTML(set.name)}</span></button>`;
+  }).join('');
+  translateTree(root);
+}
+$('#auth-piece-options')?.addEventListener('click', event => {
+  const button = event.target.closest('[data-auth-piece]'); if (!button) return;
+  const set = button.dataset.authPiece; if (!PIECE_SETS[set]) return;
+  state.settings.pieceSet = set;
+  try { localStorage.setItem('cr:pieceSet', set); } catch {}
+  applySettings();
+});
+renderAuthPieceOptions();
 $$('[data-theme]').forEach(button => button.addEventListener('click', async () => {
   state.theme = button.dataset.theme; applySettings();
   try { if (state.user) await saveProfile({ theme: state.theme }); }
@@ -3233,6 +3417,37 @@ $$('[data-board-style]').forEach(button => button.addEventListener('click', () =
   if (!BOARD_STYLES[style]) return;
   state.settings.boardStyle = style; applySettings(); void saveSettings(false);
 }));
+// Style des pièces : grille générée depuis le registre local (Paramètres + onboarding).
+function pieceSetPreview(set, keys) {
+  return keys.map(k => `<img src="images/pieces/${set.folder}${k}.svg" alt="" loading="lazy" draggable="false" />`).join('');
+}
+function renderPieceSetGrid() {
+  const grid = $('#piece-set-grid'); if (!grid) return;
+  const active = normalizePieceSet(state.settings.pieceSet);
+  grid.innerHTML = PIECE_SETS_PUBLIC.map(key => {
+    const set = PIECE_SETS[key];
+    return `<button type="button" role="radio" aria-checked="${key === active}" class="piece-set-option${key === active ? ' selected' : ''}" data-piece-set="${key}"><span class="piece-set-preview">${pieceSetPreview(set, ['wk', 'wq', 'wn', 'bk', 'bq', 'bn'])}</span><strong>${escapeHTML(set.name)}</strong><small>${escapeHTML(set.desc)}</small></button>`;
+  }).join('');
+  translateTree(grid);
+}
+function refreshPieceSetViews() {
+  // Re-rend les échiquiers visibles (analyse, énigmes, bilan) avec le jeu de pièces choisi.
+  try { if (state.sessionReady) renderAll(); } catch {}
+  try { if (state.currentChess) renderBoard(); } catch {}
+  try { if (state.currentPage === 'puzzles' && puzzleState.loaded) { renderPuzzleShell(); if (puzzleState.modal) renderPuzzleModal(); } } catch {}
+  try { if ($('#preferences-onboarding')) { /* l'onboarding gère son propre aperçu */ } } catch {}
+}
+$('#piece-set-grid')?.addEventListener('click', event => {
+  const button = event.target.closest('[data-piece-set]'); if (!button) return;
+  const set = button.dataset.pieceSet; if (!PIECE_SETS[set]) return;
+  state.settings.pieceSet = set;
+  try { localStorage.setItem('cr:pieceSet', set); } catch {}
+  applySettings();
+  refreshPieceSetViews();
+  toast(`Pièces « ${PIECE_SETS[set].name} » sélectionnées.`);
+  void saveSettings(false);
+});
+renderPieceSetGrid();
 $('#auto-orientation')?.addEventListener('change', () => { void saveSettings(false); });
 $('#show-legal-moves')?.addEventListener('change', () => { void saveSettings(false); });
 
@@ -3241,19 +3456,176 @@ async function sendWelcomeNotification() {
   catch(error) { console.warn('E-mail de bienvenue différé :',error); }
 }
 
-/* Choix initiaux : thème, langue, plateau et provenance. */
+/* Parcours d'accueil progressif : bienvenue → langue → apparence → découverte → consentement.
+   Chaque étape tient sur un seul écran, même sur mobile, et les choix sont enregistrés à la fin. */
 function showPreferencesOnboarding() {
   if (!state.user || $('#preferences-onboarding')) return;
-  const overlay=document.createElement('div'); overlay.id='preferences-onboarding'; overlay.className='plans-overlay'; overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-modal','true');
-  overlay.innerHTML=`<div class="plans-dialog preferences-dialog"><div class="profile-pick-brand"><img src="images/chessreview-mark.svg" alt=""><span>ChessReview</span></div><h2>Personnalise ton espace</h2><p>Choisis ton expérience. Tu pourras modifier ces préférences à tout moment.</p><div class="preferences-grid"><label>Thème<select id="onboard-theme"><option value="dark">Sombre</option><option value="light">Clair</option></select></label><label>Langue<select id="onboard-lang"><option value="fr">Français</option><option value="en">English</option></select></label><label>Style d’échiquier<select id="onboard-board"><option value="wood-dark">Bois foncé</option><option value="walnut">Noyer</option><option value="green">Vert classique</option><option value="obsidian">Obsidienne</option><option value="classic">Classique</option></select></label><label>Où as-tu découvert ChessReview ?<select id="onboard-source"><option value="">Choisir…</option><option value="google">Google</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></label></div><label class="onboard-marketing-consent"><input id="onboard-marketing-consent" type="checkbox"><span>Je souhaite recevoir les actualités et offres ChessReview par e-mail. Je pourrai me désinscrire à tout moment.</span></label><button class="button button-primary" id="onboard-save">Enregistrer et continuer</button></div>`;
+  const overlay = document.createElement('div');
+  overlay.id = 'preferences-onboarding';
+  overlay.className = 'plans-overlay onboarding-overlay';
+  overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-labelledby', 'onboard-title');
+  const currentSet = normalizePieceSet(state.settings.pieceSet);
+  const boardButtons = Object.entries(BOARD_STYLES).map(([key, b]) => `<button type="button" class="onboard-board-opt${state.settings.boardStyle === key ? ' selected' : ''}" data-onboard-board="${key}"><span class="board-style-preview ${key}"><i></i><i></i><i></i><i></i></span><strong>${b.name}</strong></button>`).join('');
+  const pieceButtons = PIECE_SETS_PUBLIC.map(key => {
+    const set = PIECE_SETS[key];
+    return `<button type="button" class="onboard-piece-opt${key === currentSet ? ' selected' : ''}" data-onboard-piece="${key}" aria-pressed="${key === currentSet}" title="${escapeHTML(set.name)}"><span class="onboard-piece-preview">${pieceSetPreview(set, ['wk', 'wq', 'wn', 'bk'])}</span><strong>${escapeHTML(set.name)}</strong></button>`;
+  }).join('');
+  overlay.innerHTML = `
+    <div class="plans-dialog onboarding-dialog">
+      <div class="onboarding-art" aria-hidden="true">
+        <div class="onboarding-art-glow"></div>
+        <div class="profile-pick-brand"><img src="images/chessanalyx-mark.svg" alt=""><span>ChessAnalyx</span></div>
+        <div class="onboarding-art-copy"><span class="onboarding-kicker">BIENVENUE À BORD</span><h2>Ton studio d'analyse,<br><em>à ta façon.</em></h2><p>Quelques choix rapides pour que chaque partie, chaque échiquier et chaque e-mail te ressemble.</p></div>
+        <div class="onboarding-board-wrap"><div id="onboard-board-preview" class="onboarding-board-preview"></div><span class="onboarding-float-chip chip-a"><i class="fa-solid fa-gem"></i> Coups brillants</span><span class="onboarding-float-chip chip-b"><i class="fa-solid fa-film"></i> PGN to video</span></div>
+        <div class="onboarding-art-foot"><span><i class="fa-solid fa-lock"></i> Essai gratuit 7 jours</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
+      </div>
+      <div class="onboarding-main">
+        <div class="onboarding-topline"><span id="onboard-step-label">Étape 1 sur 5</span><div class="onboarding-progress" id="onboard-progress" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div></div>
+        <div class="onboarding-steps">
+          <section class="onboarding-slide active" data-onboard-step="0">
+            <span class="onboarding-icon"><i class="fa-solid fa-chess-knight"></i></span>
+            <h2 id="onboard-title">Bienvenue sur ChessAnalyx.</h2>
+            <p class="onboarding-lead">Ton espace est prêt. En moins d'une minute, choisissons ensemble la langue, le thème et ton échiquier.</p>
+            <ul class="onboarding-perks"><li><i class="fa-solid fa-check"></i> Analyse Chess.com &amp; Lichess</li><li><i class="fa-solid fa-check"></i> Lecteur PGN &amp; export vidéo MP4</li><li><i class="fa-solid fa-check"></i> Énigmes quotidiennes et bilan complet</li></ul>
+          </section>
+          <section class="onboarding-slide" data-onboard-step="1">
+            <span class="onboarding-icon"><i class="fa-solid fa-language"></i></span>
+            <h3>Choisis ta langue</h3>
+            <p class="onboarding-lead">L'interface et les e-mails ChessAnalyx utiliseront cette langue. Tu pourras en changer à tout moment.</p>
+            <div class="onboarding-choice-grid two" id="onboard-lang" role="radiogroup" aria-label="Langue">
+              <button type="button" class="onboarding-choice${getLang() === 'fr' ? ' selected' : ''}" data-onboard-lang="fr" role="radio" aria-checked="${getLang() === 'fr'}"><span class="choice-flag">FR</span><span><strong>Français</strong><small>Interface &amp; e-mails en français</small></span><i class="fa-solid fa-circle-check"></i></button>
+              <button type="button" class="onboarding-choice${getLang() === 'en' ? ' selected' : ''}" data-onboard-lang="en" role="radio" aria-checked="${getLang() === 'en'}"><span class="choice-flag">EN</span><span><strong>English</strong><small>Interface &amp; e-mails in English</small></span><i class="fa-solid fa-circle-check"></i></button>
+            </div>
+          </section>
+          <section class="onboarding-slide" data-onboard-step="2">
+            <span class="onboarding-icon"><i class="fa-solid fa-palette"></i></span>
+            <h3>Ton thème et ton échiquier</h3>
+            <p class="onboarding-lead">Prévisualise en direct : le thème s'applique derrière cette fenêtre et l'aperçu à gauche utilise ton style d'échiquier.</p>
+            <div class="onboarding-field"><span class="onboarding-label">Thème de l'application</span><div class="segmented-control onboard-theme-switch" id="onboard-theme" role="group" aria-label="Thème"><button type="button" data-onboard-theme="dark" class="${state.theme !== 'light' ? 'selected' : ''}"><i class="fa-solid fa-moon"></i> Sombre</button><button type="button" data-onboard-theme="light" class="${state.theme === 'light' ? 'selected' : ''}"><i class="fa-solid fa-sun"></i> Clair</button></div></div>
+            <div class="onboarding-field"><span class="onboarding-label">Style de l'échiquier</span><div class="onboard-board-grid" id="onboard-board">${boardButtons}</div></div>
+            <div class="onboarding-field"><span class="onboarding-label">Style des pièces</span><div class="onboard-piece-grid" id="onboard-pieces" role="group" aria-label="Style des pièces">${pieceButtons}</div></div>
+          </section>
+          <section class="onboarding-slide" data-onboard-step="3">
+            <span class="onboarding-icon"><i class="fa-solid fa-compass"></i></span>
+            <h3>Comment as-tu connu ChessAnalyx ?</h3>
+            <p class="onboarding-lead">Facultatif — cette réponse nous aide simplement à améliorer nos contenus et à mieux t'accompagner.</p>
+            <label class="onboarding-select-label" for="onboard-source">Où as-tu découvert ChessAnalyx ?</label>
+            <select id="onboard-source" class="settings-select onboarding-select"><option value="">Choisir…</option><option value="google">Google / moteur de recherche</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select>
+          </section>
+          <section class="onboarding-slide" data-onboard-step="4">
+            <span class="onboarding-icon"><i class="fa-solid fa-envelope-open-text"></i></span>
+            <h3>Tout est prêt pour ta première analyse</h3>
+            <p class="onboarding-lead">Tes e-mails essentiels — sécurité, récupération du compte, paiement et abonnement — sont envoyés selon la langue de ton compte.</p>
+            <div class="onboarding-note"><i class="fa-solid fa-shield-halved"></i> Les offres commerciales restent désactivées tant que tu ne les actives pas dans tes préférences. Tu peux modifier ce choix à tout moment.</div>
+          </section>
+        </div>
+        <div class="onboarding-actions">
+          <button type="button" class="button button-outline" id="onboard-back"><i class="fa-solid fa-arrow-left"></i> Retour</button>
+          <span class="onboarding-spacer"></span>
+          <button type="button" class="text-button onboarding-skip" id="onboard-skip">Passer la découverte</button>
+          <button type="button" class="button button-primary" id="onboard-next">Commencer <i class="fa-solid fa-arrow-right"></i></button>
+          <button type="button" class="button button-primary hidden" id="onboard-save">Enregistrer et entrer <i class="fa-solid fa-arrow-right"></i></button>
+        </div>
+      </div>
+    </div>`;
   document.body.append(overlay);
-  $('#onboard-theme').value=state.theme||'dark'; $('#onboard-lang').value=getLang(); $('#onboard-board').value=state.settings.boardStyle||'wood-dark';
-  $('#onboard-save').addEventListener('click',async()=>{
-    const button=$('#onboard-save');setBusy(button,true,'Enregistrement…');
-    state.theme=$('#onboard-theme').value; state.settings.boardStyle=$('#onboard-board').value; state.settings.lang=$('#onboard-lang').value; state.settings.acquisitionSource=$('#onboard-source').value; state.settings.marketingConsent=$('#onboard-marketing-consent')?.checked===true; state.settings.onboardingCompleted=true;
-    try { setLang(state.settings.lang); applySettings(); await saveProfile({theme:state.theme,settings:state.settings}); overlay.remove(); toast('Préférences enregistrées.'); if(state.pendingWelcome){state.pendingWelcome=false;void sendWelcomeNotification();} }
-    catch { toast('Impossible de sauvegarder les préférences. Réessaie.','error'); setBusy(button,false); }
+  translateTree(overlay);
+
+  let step = 0;
+  let lang = getLang() === 'en' ? 'en' : 'fr';
+  let theme = state.theme === 'light' ? 'light' : 'dark';
+  let boardStyle = BOARD_STYLES[state.settings.boardStyle] ? state.settings.boardStyle : 'wood-dark';
+  let pieceSet = normalizePieceSet(state.settings.pieceSet);
+  const totalSteps = 5;
+
+  const paintPreview = () => {
+    const preview = $('#onboard-board-preview', overlay); if (!preview) return;
+    preview.innerHTML = miniBoardMarkup('r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 6 5', { lastMove: { from: 'f1', to: 'c4' } });
+    preview.dataset.board = boardStyle;
+  };
+  const paint = () => {
+    $$('[data-onboard-step]', overlay).forEach(el => el.classList.toggle('active', Number(el.dataset.onboardStep) === step));
+    $$('#onboard-progress i', overlay).forEach((el, i) => { el.classList.toggle('on', i <= step); el.classList.toggle('current', i === step); });
+    const label = $('#onboard-step-label', overlay); if (label) label.textContent = `Étape ${step + 1} sur ${totalSteps}`;
+    $('#onboard-back', overlay).style.visibility = step === 0 ? 'hidden' : 'visible';
+    const next = $('#onboard-next', overlay), save = $('#onboard-save', overlay), skip = $('#onboard-skip', overlay);
+    const last = step === totalSteps - 1;
+    next.classList.toggle('hidden', last); save.classList.toggle('hidden', !last);
+    skip.classList.toggle('hidden', step !== 3);
+    next.innerHTML = step === 0 ? 'Commencer <i class="fa-solid fa-arrow-right"></i>' : 'Continuer <i class="fa-solid fa-arrow-right"></i>';
+    overlay.querySelector('.onboarding-steps')?.scrollTo({ top: 0 });
+  };
+  const applyPreview = () => {
+    state.theme = theme; state.settings.boardStyle = boardStyle; state.settings.pieceSet = pieceSet; applySettings(); paintPreview();
+  };
+  const focusStep = () => { const el = overlay.querySelector('.onboarding-slide.active h2, .onboarding-slide.active h3'); el?.setAttribute('tabindex', '-1'); el?.focus({ preventScroll: true }); };
+
+  overlay.addEventListener('click', event => {
+    const langBtn = event.target.closest('[data-onboard-lang]');
+    if (langBtn) {
+      lang = langBtn.dataset.onboardLang === 'en' ? 'en' : 'fr';
+      $$('[data-onboard-lang]', overlay).forEach(b => { const on = b === langBtn; b.classList.toggle('selected', on); b.setAttribute('aria-checked', String(on)); });
+      if (getLang() !== lang) setLang(lang);
+      return;
+    }
+    const themeBtn = event.target.closest('[data-onboard-theme]');
+    if (themeBtn) {
+      theme = themeBtn.dataset.onboardTheme === 'light' ? 'light' : 'dark';
+      $$('[data-onboard-theme]', overlay).forEach(b => b.classList.toggle('selected', b === themeBtn));
+      applyPreview(); return;
+    }
+    const boardBtn = event.target.closest('[data-onboard-board]');
+    if (boardBtn) {
+      if (!BOARD_STYLES[boardBtn.dataset.onboardBoard]) return;
+      boardStyle = boardBtn.dataset.onboardBoard;
+      $$('[data-onboard-board]', overlay).forEach(b => b.classList.toggle('selected', b === boardBtn));
+      applyPreview(); return;
+    }
+    const pieceBtn = event.target.closest('[data-onboard-piece]');
+    if (pieceBtn) {
+      if (!PIECE_SETS[pieceBtn.dataset.onboardPiece]) return;
+      pieceSet = pieceBtn.dataset.onboardPiece;
+      $$('[data-onboard-piece]', overlay).forEach(b => { const on = b === pieceBtn; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', String(on)); });
+      applyPreview(); return;
+    }
+    if (event.target.closest('#onboard-next')) { if (step < totalSteps - 1) { step++; paint(); focusStep(); } return; }
+    if (event.target.closest('#onboard-back')) { if (step > 0) { step--; paint(); focusStep(); } return; }
+    if (event.target.closest('#onboard-skip')) { step = totalSteps - 1; paint(); focusStep(); return; }
+    if (event.target.closest('#onboard-save')) void finish();
   });
+  overlay.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); step = totalSteps - 1; paint(); focusStep(); }
+  });
+  async function finish() {
+    const button = $('#onboard-save', overlay);
+    setBusy(button, true, 'Enregistrement…');
+    state.settings.lang = lang;
+    state.settings.acquisitionSource = $('#onboard-source', overlay)?.value || '';
+    // Les préférences marketing ne sont jamais activées pendant l'inscription.
+    state.settings.onboardingCompleted = true;
+    state.settings.pieceSet = pieceSet;
+    try {
+      try { localStorage.setItem('cr:pieceSet', pieceSet); } catch {}
+      if (getLang() !== lang) setLang(lang);
+      applyPreview();
+      await saveProfile({ theme: state.theme, settings: state.settings });
+      overlay.remove();
+      toast('Préférences enregistrées. Bienvenue sur ChessAnalyx !');
+      showProfilePicker();
+      if (state.pendingWelcome) { state.pendingWelcome = false; void sendWelcomeNotification(); }
+    } catch {
+      state.settings.onboardingCompleted = false;
+      toast('Impossible de sauvegarder les préférences. Réessaie.', 'error');
+      setBusy(button, false);
+    }
+  }
+
+  const savedLang = state.settings.lang;
+  if (savedLang && ['fr', 'en'].includes(savedLang) && getLang() !== savedLang) setLang(savedLang);
+  $$('[data-onboard-lang]', overlay).forEach(b => { const on = b.dataset.onboardLang === getLang(); b.classList.toggle('selected', on); b.setAttribute('aria-checked', String(on)); });
+  $$('[data-onboard-theme]', overlay).forEach(b => b.classList.toggle('selected', b.dataset.onboardTheme === theme));
+  $('#onboard-source', overlay).value = state.settings.acquisitionSource || '';
+  paintPreview(); paint(); focusStep();
 }
 
 /* Administration sécurisée : l'autorisation est toujours vérifiée côté Netlify. */
@@ -3268,7 +3640,7 @@ async function adminRequest(path, body = null) {
 }
 async function checkAdminAccess() {
   const nav = $('#admin-nav'); if (!nav || !auth.currentUser) return;
-  try { const data = await adminRequest('admin-users'); nav.classList.remove('hidden'); adminUsersCache = data.users || []; adminNextCursor = data.nextCursor || null; adminMailReady = data.mailReady !== false; adminMailProvider = data.mailProvider || ''; renderAdminUsers(); }
+  try { const data = await adminRequest('admin-users'); nav.classList.remove('hidden'); adminUsersCache = data.users || []; adminNextCursor = data.nextCursor || null; adminMailReady = data.mailReady !== false; adminMailProvider = data.mailProvider || ''; renderAdminUsers(); void loadAdminThreads(); }
   catch (e) { nav.classList.add('hidden'); console.warn('Administration indisponible :', e.message); }
 }
 function renderAdminUsers() {
@@ -3286,7 +3658,19 @@ const annVals = () => ({ kind: $('#ann-kind').value, code: $('#ann-code').value.
 function annValid(v) { if (!v.subject || !v.title || !v.message) { toast('Objet, titre et message sont obligatoires.', 'error'); return false; } return true; }
 $('#ann-preview')?.addEventListener('click', async e => {
   const v = annVals(); if (!annValid(v)) return; const btn = e.currentTarget; setBusy(btn, true, 'Aperçu…');
-  try { const r = await adminRequest('admin-announce', { action: 'preview', ...v }); const f = $('#ann-frame'); f.srcdoc = r.html; f.hidden = false; } catch (err) { toast(err.message, 'error'); } finally { setBusy(btn, false); }
+  try {
+    const r = await adminRequest('admin-announce', { action: 'preview', ...v });
+    let f = $('#ann-frame');
+    if (!f) {
+      // Iframe créée seulement à la demande, en sandbox strict (aucun script autorisé) : l'aperçu reste inerte
+      // et l'application ne charge aucun cadre vide à l'ouverture.
+      f = document.createElement('iframe');
+      f.id = 'ann-frame'; f.className = 'announce-frame'; f.title = 'Aperçu de l’annonce';
+      f.setAttribute('sandbox', '');
+      $('#ann-send')?.closest('section')?.append(f);
+    }
+    f.srcdoc = r.html; f.hidden = false;
+  } catch (err) { toast(err.message, 'error'); } finally { setBusy(btn, false); }
 });
 $('#ann-test')?.addEventListener('click', async e => {
   const v = annVals(); if (!annValid(v)) return; const btn = e.currentTarget; setBusy(btn, true, 'Envoi…');
@@ -3332,7 +3716,7 @@ function presentVideoDownload(blob, filename, formatLabel) {
   const url = URL.createObjectURL(blob);
   document.getElementById('video-download-dialog')?.remove();
   const overlay = document.createElement('div'); overlay.id = 'video-download-dialog'; overlay.className = 'plans-overlay';
-  overlay.innerHTML = `<section class="plans-dialog video-download-dialog" role="dialog" aria-modal="true" aria-labelledby="video-download-title"><button type="button" class="video-download-close" aria-label="Fermer">×</button><span class="video-kicker">CHESSREVIEW · EXPORT VIDÉO</span><h2 id="video-download-title">Ta vidéo est prête</h2><p>Vérifie l’aperçu, puis appuie sur le bouton pour télécharger le fichier ${formatLabel}. Ton navigateur peut te demander d’autoriser le téléchargement.</p><video controls playsinline preload="metadata" src="${url}"></video><a class="button button-primary video-download-link" href="${url}" download="${filename}"><i class="fa-solid fa-download"></i> Télécharger ${formatLabel}</a></section>`;
+  overlay.innerHTML = `<section class="plans-dialog video-download-dialog" role="dialog" aria-modal="true" aria-labelledby="video-download-title"><button type="button" class="video-download-close" aria-label="Fermer">×</button><span class="video-kicker">CHESSANALYX · EXPORT VIDÉO</span><h2 id="video-download-title">Ta vidéo est prête</h2><p>Vérifie l’aperçu, puis appuie sur le bouton pour télécharger le fichier ${formatLabel}. Ton navigateur peut te demander d’autoriser le téléchargement.</p><video controls playsinline preload="metadata" src="${url}"></video><a class="button button-primary video-download-link" href="${url}" download="${filename}"><i class="fa-solid fa-download"></i> Télécharger ${formatLabel}</a></section>`;
   document.body.append(overlay);
   const close = () => { overlay.remove(); URL.revokeObjectURL(url); };
   overlay.querySelector('.video-download-close').addEventListener('click', close);
@@ -3341,35 +3725,112 @@ function presentVideoDownload(blob, filename, formatLabel) {
 async function loadVideoPieceImages() {
   const images = {};
   const keys = ['wk','wq','wr','wb','wn','wp','bk','bq','br','bb','bn','bp'];
+  // Le jeu de pièces choisi dans les préférences (ou lors de la connexion) est utilisé dans la vidéo.
   await Promise.all(keys.map(key => new Promise(resolve => {
     const img = new Image(); img.onload = () => { images[key] = img; resolve(); };
-    img.onerror = () => resolve(); img.src = `images/pieces/${key}.svg`;
+    img.onerror = () => resolve(); img.src = pieceSrc(key[0], key[1]);
   })));
+  await new Promise(resolve => {
+    const badge = new Image(); badge.onload = () => { images.brilliantBadge = badge; resolve(); };
+    badge.onerror = () => resolve(); badge.src = MOVE_BADGE_SRC('brilliant');
+  });
   return images;
 }
+function fitCanvasText(ctx, text, maxWidth) {
+  let value = String(text || '');
+  if (ctx.measureText(value).width <= maxWidth) return value;
+  while (value.length > 2 && ctx.measureText(value + '…').width > maxWidth) value = value.slice(0, -1);
+  return value + '…';
+}
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath(); ctx.moveTo(x + radius, y); ctx.lineTo(x + w - radius, y); ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius); ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h); ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius); ctx.lineTo(x, y + radius); ctx.quadraticCurveTo(x, y, x + radius, y); ctx.closePath();
+}
 function drawChessVideoFrame(ctx, chess, index, total, headers, boardStyle = 'green', lastMove = null, analysisItem = null, flipped = false, pieceImages = {}) {
-  const W = 1280, H = 720, boardX = 58, boardY = 40, size = 640, cell = 80;
-  ctx.fillStyle = '#101811'; ctx.fillRect(0,0,W,H);
-  const grad = ctx.createLinearGradient(0,0,W,H); grad.addColorStop(0,'#1c2b20'); grad.addColorStop(1,'#0b100d'); ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
-  ctx.fillStyle='#e8f0e3'; ctx.font='700 34px Manrope,Arial'; ctx.fillText(headers.White || 'Blanc', 770, 125);
-  ctx.fillStyle='#9eb29a'; ctx.font='22px Arial'; ctx.fillText('contre', 770, 165);
-  ctx.fillStyle='#e8f0e3'; ctx.font='700 34px Manrope,Arial'; ctx.fillText(headers.Black || 'Noir', 770, 210);
-  ctx.fillStyle='#91a18d'; ctx.font='18px Arial'; ctx.fillText(headers.Event || 'ChessReview · Game to Video',770,265);
+  const W = 1280, H = 720, cell = 80, boardSize = cell * 8, boardX = 72, boardY = 40, panelX = 784;
+  // Fond premium : dégradé profond, halos discrets et grain de lumière.
+  const bg = ctx.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#13241b'); bg.addColorStop(0.55, '#0c1711'); bg.addColorStop(1, '#070d0a');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  let glow = ctx.createRadialGradient(110, 80, 10, 110, 80, 520); glow.addColorStop(0, 'rgba(141,216,255,.16)'); glow.addColorStop(1, 'rgba(141,216,255,0)'); ctx.fillStyle = glow; ctx.fillRect(0, 0, 760, 720);
+  glow = ctx.createRadialGradient(1120, 660, 10, 1120, 660, 440); glow.addColorStop(0, 'rgba(129,182,76,.16)'); glow.addColorStop(1, 'rgba(129,182,76,0)'); ctx.fillStyle = glow; ctx.fillRect(640, 200, 640, 520);
+
+  // Cadre de l'échiquier avec ombre portée.
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 42; ctx.shadowOffsetY = 20;
+  roundedRectPath(ctx, boardX - 14, boardY - 14, boardSize + 28, boardSize + 28, 24); ctx.fillStyle = '#1c2b22'; ctx.fill();
+  ctx.restore();
+  roundedRectPath(ctx, boardX - 14, boardY - 14, boardSize + 28, boardSize + 28, 24); ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 2; ctx.stroke();
+
   const board = chess.board();
   const palette = { 'wood-dark':['#ead7bd','#68452f'], walnut:['#e4cba7','#533a2b'], green:['#eeeed2','#769656'], obsidian:['#aeb4bd','#343a40'], classic:['#f0d9b5','#b58863'] };
-  const squares=palette[boardStyle]||palette.green;
-  for(let r=0;r<8;r++) for(let c=0;c<8;c++) {
-    const x=boardX+c*cell,y=boardY+r*cell; ctx.fillStyle=(r+c)%2===0?squares[0]:squares[1]; ctx.fillRect(x,y,cell,cell);
-    const sourceR=flipped?7-r:r, sourceC=flipped?7-c:c;
-    const squareName='abcdefgh'[sourceC]+String(8-sourceR); if(lastMove && (squareName===lastMove.from || squareName===lastMove.to)){ctx.fillStyle=squareName===lastMove.to?'#b8d96b99':'#e8d66b66';ctx.fillRect(x,y,cell,cell);}
-    const piece=board[sourceR][sourceC]; if(piece){ const key=piece.color+piece.type, img=pieceImages[key]; if(img) ctx.drawImage(img,x+5,y+5,70,70); else { const glyphs={wk:'♔',wq:'♕',wr:'♖',wb:'♗',wn:'♘',wp:'♙',bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'}; ctx.font='66px "DejaVu Sans",serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle=piece.color==='w'?'#fffdf2':'#171b18'; ctx.shadowColor=piece.color==='w'?'#202020':'#ffffff'; ctx.shadowBlur=2; ctx.fillText(glyphs[key],x+40,y+42); ctx.shadowBlur=0; } }
+  const squares = palette[boardStyle] || palette.green;
+  ctx.save(); roundedRectPath(ctx, boardX, boardY, boardSize, boardSize, 10); ctx.clip();
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const x = boardX + c * cell, y = boardY + r * cell;
+    ctx.fillStyle = (r + c) % 2 === 0 ? squares[0] : squares[1]; ctx.fillRect(x, y, cell, cell);
+    const sourceR = flipped ? 7 - r : r, sourceC = flipped ? 7 - c : c;
+    const squareName = 'abcdefgh'[sourceC] + String(8 - sourceR);
+    if (lastMove && (squareName === lastMove.from || squareName === lastMove.to)) {
+      ctx.fillStyle = squareName === lastMove.to ? 'rgba(184,217,107,.52)' : 'rgba(232,214,107,.38)'; ctx.fillRect(x, y, cell, cell);
+    }
+    const piece = board[sourceR][sourceC];
+    if (piece) {
+      const img = pieceImages[piece.color + piece.type];
+      if (img) {
+        ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.28)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 3;
+        ctx.drawImage(img, x + 6, y + 5, 68, 68); ctx.restore();
+      } else {
+        // Repli graphique neutre (aucun glyphe Unicode) : pastille aux couleurs de la pièce.
+        ctx.beginPath(); ctx.arc(x + 40, y + 40, 24, 0, Math.PI * 2); ctx.fillStyle = piece.color === 'w' ? 'rgba(250,248,240,.92)' : 'rgba(18,24,20,.92)'; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = piece.color === 'w' ? 'rgba(20,30,24,.38)' : 'rgba(255,255,255,.35)'; ctx.stroke();
+      }
+    }
+    if (r === 7) { ctx.fillStyle = (sourceR + sourceC) % 2 === 0 ? 'rgba(20,30,24,.55)' : 'rgba(255,255,255,.72)'; ctx.font = '700 12px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText('abcdefgh'[sourceC], x + 6, y + cell - 5); }
+    if (c === 0) { ctx.fillStyle = (sourceR + sourceC) % 2 === 0 ? 'rgba(20,30,24,.55)' : 'rgba(255,255,255,.72)'; ctx.font = '700 12px Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(String(8 - sourceR), x + 6, y + 5); }
   }
-  ctx.textAlign='left'; ctx.textBaseline='alphabetic'; ctx.fillStyle='#c8d6c2'; ctx.font='20px Arial'; ctx.fillText(`Coup ${index} / ${total}`,770,360);
-  if(lastMove?.san){ctx.fillStyle='#eff7e9';ctx.font='700 30px Arial';ctx.fillText(lastMove.san,770,410);}
-  if(analysisItem?.cls){ctx.fillStyle='#b9dc9b';ctx.font='18px Arial';ctx.fillText(`Analyse : ${CLASSES[analysisItem.cls]?.label || analysisItem.cls}`,770,450);}
-  if(analysisItem?.bestSan && analysisItem.bestSan!==analysisItem.san){ctx.fillStyle='#aebfa8';ctx.font='16px Arial';ctx.fillText(`Meilleur coup : ${analysisItem.bestSan}`,770,475);}
-  ctx.fillStyle='#263c2a'; ctx.fillRect(770,520,420,12); ctx.fillStyle='#9bd56e'; ctx.fillRect(770,520,420*(index/Math.max(1,total)),12);
-  ctx.fillStyle='#8b9b86'; ctx.font='16px Arial'; ctx.fillText('ChessReview · Analyse tes parties autrement',770,665);
+  ctx.restore();
+
+  // Panneau de droite.
+  const mark = pieceImages.wn;
+  if (mark) ctx.drawImage(mark, panelX, 50, 38, 38);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#eef5ea'; ctx.font = '800 19px Manrope,Arial'; ctx.fillText('ChessAnalyx', panelX + 48, 77);
+  ctx.fillStyle = '#8dd8ff'; ctx.font = '800 11px Arial'; ctx.fillText('PGN TO VIDEO', panelX + 48, 95);
+
+  ctx.fillStyle = 'rgba(255,255,255,.07)'; roundedRectPath(ctx, panelX, 120, 440, 118, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.10)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = '#f3f8f0'; ctx.font = '700 25px Manrope,Arial'; ctx.fillText(fitCanvasText(ctx, headers.White || t('Blancs'), 390), panelX + 20, 162);
+  ctx.fillStyle = '#8fa397'; ctx.font = '600 12px Arial'; ctx.fillText('VS', panelX + 20, 183);
+  ctx.fillStyle = '#f3f8f0'; ctx.font = '700 25px Manrope,Arial'; ctx.fillText(fitCanvasText(ctx, headers.Black || t('Noirs'), 390), panelX + 20, 216);
+
+  ctx.fillStyle = '#8fa397'; ctx.font = '700 11px Arial'; ctx.fillText(headers.Event ? fitCanvasText(ctx, String(headers.Event).toUpperCase(), 430) : t('PARTIE COMMENTÉE'), panelX, 270);
+  ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(panelX, 286, 440, 1);
+
+  ctx.fillStyle = '#9db0a3'; ctx.font = '700 13px Arial'; ctx.fillText(index === 0 ? t('POSITION INITIALE') : t(`COUP ${Math.ceil(index / 2)}${index % 2 ? '.' : '…'}  ·  ${index} / ${total}`), panelX, 332);
+  ctx.fillStyle = '#ffffff'; ctx.font = '800 64px Manrope,Arial'; ctx.fillText(lastMove?.san || '—', panelX, 404);
+  if (lastMove?.san && lastMove.color === 'b') { ctx.fillStyle = '#8fa397'; ctx.font = '600 16px Arial'; ctx.fillText(t('trait aux Blancs'), panelX + 190, 398); }
+
+  if (analysisItem?.cls) {
+    const meta = CLASSES[analysisItem.cls] || { label: analysisItem.cls, color: '#8dd8ff' };
+    ctx.font = '800 15px Arial'; const label = ` ${t(meta.label).toUpperCase()} `; const w = ctx.measureText(label).width + 28;
+    const pillW = Math.max(120, w);
+    roundedRectPath(ctx, panelX, 432, pillW, 38, 19); ctx.fillStyle = meta.color + '26'; ctx.fill(); ctx.strokeStyle = meta.color + '88'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = meta.color; ctx.fillText(label, panelX + 16, 457);
+    if (analysisItem.cls === 'brilliant' && pieceImages.brilliantBadge) ctx.drawImage(pieceImages.brilliantBadge, panelX + pillW + 10, 433, 36, 36);
+    if (analysisItem.bestSan && analysisItem.bestSan !== analysisItem.san) { ctx.fillStyle = '#b7c8ba'; ctx.font = '600 16px Arial'; ctx.fillText(t(`Meilleur coup : ${analysisItem.bestSan}`), panelX, 498); }
+    else if (Number.isFinite(analysisItem.ew)) { ctx.fillStyle = '#b7c8ba'; ctx.font = '600 16px Arial'; ctx.fillText(t(`Évaluation : ${formatEval(analysisItem.ew, analysisItem.mate)}`), panelX, 498); }
+  } else if (index === 0) {
+    ctx.fillStyle = '#b7c8ba'; ctx.font = '600 17px Arial'; ctx.fillText(t('La partie commence. Chaque coup compte.'), panelX, 460);
+  }
+
+  // Barre de progression et pied de page.
+  const barY = 574, ratio = total ? index / total : 0;
+  roundedRectPath(ctx, panelX, barY, 440, 10, 5); ctx.fillStyle = 'rgba(255,255,255,.09)'; ctx.fill();
+  if (ratio > 0) { roundedRectPath(ctx, panelX, barY, Math.max(10, 440 * ratio), 10, 5); const pg = ctx.createLinearGradient(panelX, 0, panelX + 440, 0); pg.addColorStop(0, '#81b64c'); pg.addColorStop(1, '#8dd8ff'); ctx.fillStyle = pg; ctx.fill(); }
+  ctx.fillStyle = '#7f9487'; ctx.font = '600 13px Arial'; ctx.fillText(t(`${Math.round(ratio * 100)} % de la partie`), panelX, 612);
+  ctx.fillStyle = '#7f9487'; ctx.font = '600 14px Arial'; ctx.fillText(t('ChessAnalyx · Comprends chaque coup.'), panelX, 680);
+  ctx.textAlign = 'right'; ctx.fillText(headers.Result || '', panelX + 440, 680); ctx.textAlign = 'left';
 }
 async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   if (!premiumVideoAllowed()) return;
@@ -3396,17 +3857,20 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   const username = (activeChessAccount()?.username || '').toLowerCase();
   const flipped = !!(state.settings.autoOrientation && username && String(game.black || '').toLowerCase() === username);
   const frame = (i, move = null) => drawChessVideoFrame(ctx, recorderChess, i, moves.length, headers, state.settings.boardStyle, move, game.analysis?.[i-1] || null, flipped, pieceImages);
-  const waitMs = 2000; // deux secondes lisibles entre chaque demi-coup
+  // Durée lisible pour chaque demi-coup, adaptée aux parties longues sans rien tronquer : la partie est filmée de A à Z.
+  const waitMs = moves.length > 80 ? 950 : moves.length > 50 ? 1250 : 1650;
+  const introMs = 2000, outroMs = 2400;
   const oldLabel = triggerButton?.textContent;
   const setProgress = (i, phase = 'Enregistrement') => { if(triggerButton){triggerButton.disabled=true;triggerButton.textContent=`${phase} · ${i}/${moves.length}`;} };
   try {
-    recorder.start(500); frame(0); await sleepVideo(1200);
+    recorder.start(500); frame(0); setProgress(0, 'Initialisation'); await sleepVideo(introMs);
     for (let i = 0; i < moves.length; i++) {
       const move = recorderChess.move(moves[i].san);
       if (!move) throw new Error(`Coup ${i+1} illisible pendant l’export.`);
       frame(i+1, move); setProgress(i+1); await sleepVideo(waitMs);
     }
-    await sleepVideo(1200); recorder.stop(); await stopped;
+    // Plan final : on garde la dernière position (mat, abandon ou nulle) à l'écran avant l'arrêt.
+    await sleepVideo(outroMs); recorder.stop(); await stopped;
   } catch (e) {
     if (recorder.state !== 'inactive') recorder.stop();
     stream.getTracks().forEach(t => t.stop());
@@ -3430,14 +3894,14 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
     const bytes = await ffmpeg.readFile('output.mp4');
     const blob = new Blob([bytes], { type: 'video/mp4' });
     if (!blob.size) throw new Error('Le fichier MP4 est vide.');
-    const filename = `ChessReview-${(headers.White||'Blanc').replace(/[^a-z0-9_-]/gi,'_')}-vs-${(headers.Black||'Noir').replace(/[^a-z0-9_-]/gi,'_')}.mp4`;
+    const filename = `ChessAnalyx-${(headers.White||'Blanc').replace(/[^a-z0-9_-]/gi,'_')}-vs-${(headers.Black||'Noir').replace(/[^a-z0-9_-]/gi,'_')}.mp4`;
     presentVideoDownload(blob, filename, 'MP4');
     await ffmpeg.deleteFile('input.webm').catch(()=>{}); await ffmpeg.deleteFile('output.mp4').catch(()=>{}); await ffmpeg.terminate();
     toast('Vidéo MP4 prête : ouvre l’aperçu puis appuie sur Télécharger.');
   } catch (err) {
     console.error('MP4 conversion:', err);
     // Ne pas présenter un WebM comme un MP4 : l'utilisateur est informé du format de secours.
-    presentVideoDownload(webm, 'ChessReview-video-secours.webm', 'WebM');
+    presentVideoDownload(webm, 'ChessAnalyx-video-secours.webm', 'WebM');
     toast('La conversion MP4 a échoué sur ce navigateur. Une vidéo WebM de secours est prête.', 'error');
   } finally {
     if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';}
@@ -3453,20 +3917,20 @@ $('#export-all-pgn')?.addEventListener('click',async e=>{
     let cursor=null;
     if(usernames.length){ for(;;){ const accountFilter=usernames.length===1?where('accountUsername','==',usernames[0]):where('accountUsername','in',usernames); const q=[accountFilter,orderBy('endTime','desc'),limit(500)]; if(cursor)q.push(startAfter(cursor)); const snap=await getDocs(query(gamesRef(),...q)); if(snap.empty)break; for(const d of snap.docs){if(!map.has(d.id))map.set(d.id,{id:d.id,...d.data()});} button.textContent=`Chargement… ${formatNumber(map.size)} parties`; if(snap.docs.length<500)break; cursor=snap.docs.at(-1); } }
     const all=[...map.values()]; const pgns=all.filter(g=>g.pgn).map(g=>g.pgn.trim()); if(!pgns.length)throw new Error('Aucun PGN disponible à exporter.');
-    const blob=new Blob([pgns.join('\n\n\n')+'\n'],{type:'application/x-chess-pgn'}); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download=`ChessReview-toutes-les-parties-${pgns.length}.pgn`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);toast(`${pgns.length} parties exportées en un seul fichier PGN.`);
+    const blob=new Blob([pgns.join('\n\n\n')+'\n'],{type:'application/x-chess-pgn'}); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download=`ChessAnalyx-toutes-les-parties-${pgns.length}.pgn`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);toast(`${pgns.length} parties exportées en un seul fichier PGN.`);
   } catch(err){toast(err.message||'Export impossible.','error')} finally{setBusy(button,false)}
 });
 
 /* Footer + PGN export */
 (() => {
   const f = document.createElement('footer'); f.className = 'app-footer';
-  f.innerHTML = 'Développé par <strong>MedagDev</strong> · <a href="mailto:MedagDev@outlook.com">MedagDev@outlook.com</a>'; 
+  f.innerHTML = 'Développé par <strong>ChessAnalyx</strong> · <a href="mailto:contact@chessanalyx.com">contact@chessanalyx.com</a>'; 
   document.querySelector('.page-container')?.insertAdjacentElement('afterend', f);
   $('#export-pgn')?.addEventListener('click', () => {
     const g = state.currentGame; if (!g?.pgn) return toast('Aucune partie à exporter.', 'error');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([g.pgn], { type: 'application/x-chess-pgn' }));
-    a.download = 'chessreview-game.pgn'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    a.download = 'chessanalyx-game.pgn'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   });
 })();
 
@@ -3498,8 +3962,711 @@ $('#export-all-pgn')?.addEventListener('click',async e=>{
   });
 })();
 
+// ============================================================================
+// ÉNIGMES — bibliothèque quotidienne (Lichess CC0 + Chess.com), solveur local
+// ============================================================================
+const PUZZLE_THEME_LABELS = {
+  fork: 'Fourchette', pin: 'Clouage', skewer: 'Enfilade', discoveredAttack: 'Attaque à la découverte', doubleCheck: 'Échec double',
+  mateIn1: 'Mat en 1', mateIn2: 'Mat en 2', mateIn3: 'Mat en 3', mateIn4: 'Mat en 4', mateIn5: 'Mat en 5',
+  backRankMate: 'Mat du couloir', smotheredMate: 'Mat étouffé', sacrifice: 'Sacrifice', deflection: 'Déviation', attraction: 'Attraction',
+  clearance: 'Dégagement', interference: 'Interférence', quietMove: 'Coup calme', defensiveMove: 'Défense', hangingPiece: 'Pièce en prise',
+  trappedPiece: 'Pièce piégée', xRayAttack: 'Attaque rayons X', promotion: 'Promotion', zugzwang: 'Zugzwang', enPassant: 'Prise en passant',
+  castling: 'Roque', advancedPawn: 'Pion avancé', kingsideAttack: 'Attaque côté roi', queensideAttack: 'Attaque côté dame', exposedKing: 'Roi exposé',
+  rookEndgame: 'Finale de tours', pawnEndgame: 'Finale de pions', mate: 'Mat', endgame: 'Finale', middlegame: 'Milieu de partie', opening: 'Ouverture',
+  advantage: 'Avantage', crushing: 'Position gagnante', equality: 'Égalité', oneMove: 'Un seul coup', short: 'Court', long: 'Long', brilliant: 'Coup brillant'
+};
+const PUZZLE_SOLVED_KEY = 'chessanalyx:puzzles-solved';
+const PUZZLE_STATS_KEY = 'chessanalyx:puzzle-stats';
+const PUZZLE_LIVE_KEY = 'chessanalyx:puzzles-live';
+const loadSolvedPuzzles = () => { try { return new Set(JSON.parse(localStorage.getItem(PUZZLE_SOLVED_KEY) || '[]')); } catch { return new Set(); } };
+const saveSolvedPuzzles = set => { try { localStorage.setItem(PUZZLE_SOLVED_KEY, JSON.stringify([...set].slice(-3000))); } catch {} };
+// Statistiques distinctes : puzzle du jour Lichess, problème du jour Chess.com, entraînement libre.
+const puzzleToday = () => new Date().toISOString().slice(0, 10);
+const emptyDailySide = () => ({ played: 0, solved: 0, streak: 0, best: 0, lastDate: '', lastResult: '' });
+const emptyPuzzleStats = () => ({ daily: { lichess: emptyDailySide(), chesscom: emptyDailySide() }, training: { played: 0, solved: 0, wrong: 0, history: [] } });
+function loadPuzzleStats() {
+  const base = emptyPuzzleStats();
+  try {
+    const raw = JSON.parse(localStorage.getItem(PUZZLE_STATS_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return base;
+    for (const side of ['lichess', 'chesscom']) Object.assign(base.daily[side], raw.daily?.[side] || {});
+    const tr = raw.training || {};
+    base.training = { played: Number(tr.played) || 0, solved: Number(tr.solved) || 0, wrong: Number(tr.wrong) || 0, history: Array.isArray(tr.history) ? tr.history.slice(0, 80) : [] };
+  } catch {}
+  return base;
+}
+const savePuzzleStats = () => { try { localStorage.setItem(PUZZLE_STATS_KEY, JSON.stringify(puzzleState.stats)); } catch {} };
+function shiftDay(dateStr, delta) {
+  const d = new Date(`${dateStr}T00:00:00Z`); if (Number.isNaN(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10);
+}
+function puzzleHash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+const parseUciMove = uci => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), ...(uci[4] ? { promotion: uci[4] } : {}) });
+const puzzleState = {
+  loaded: false, liveLoading: false, all: [], filter: { search: '', source: 'all', theme: 'all', sort: 'easy-old', min: 600, max: 2600 },
+  shown: 24, solved: loadSolvedPuzzles(), stats: loadPuzzleStats(), modal: null, session: 0, searchTimer: null, lastLiveDate: ''
+};
+function normalizePuzzle(raw) {
+  if (!raw?.i || !raw?.f || !raw?.m) return null;
+  return { i: String(raw.i), s: raw.s === 'chesscom' ? 'chesscom' : 'lichess', f: String(raw.f), u: String(raw.u || ''), m: String(raw.m), r: Number(raw.r) || 1500, t: String(raw.t || ''), a: Number(raw.a) || Date.now(), d: String(raw.d || ''), k: raw.k === 'extra' ? 'extra' : 'daily', l: String(raw.l || ''), n: String(raw.n || '') };
+}
+const puzzleThemes = p => String(p.t || '').split(/\s+/).filter(Boolean);
+const puzzleThemeLabel = key => PUZZLE_THEME_LABELS[key] ? t(PUZZLE_THEME_LABELS[key]) : '';
+const puzzleSourceLabel = p => p.s === 'chesscom' ? 'Chess.com' : 'Lichess';
+function formatPuzzleDay(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? dateStr : d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+function mergePuzzleList(list) {
+  const byId = new Map(puzzleState.all.map(p => [p.i, p]));
+  for (const p of list) if (p?.i) byId.set(p.i, { ...(byId.get(p.i) || {}), ...p });
+  puzzleState.all = [...byId.values()];
+}
+// Renouvellement quotidien garanti même hors-ligne : un défi local par source est dérivé de la date du jour.
+function ensureLocalDailies() {
+  const today = puzzleToday();
+  puzzleState.all = puzzleState.all.filter(p => !String(p.i).startsWith('local-'));
+  const covered = new Set(puzzleState.all.filter(p => p.d === today && p.k !== 'extra').map(p => p.s));
+  for (const source of ['lichess', 'chesscom']) {
+    if (covered.has(source)) continue;
+    // On privilégie les énigmes jamais publiées ; s'il n'y en a plus (ex. Chess.com hors ligne),
+    // on fait tourner les énigmes déjà connues pour garantir un défi quotidien par source.
+    const known = puzzleState.all.filter(p => p.s === source && p.d !== today);
+    const pool = known.filter(p => !p.d);
+    const candidates = pool.length ? pool : known;
+    if (!candidates.length) continue;
+    const pick = candidates[puzzleHash(`${today}:${source}`) % candidates.length];
+    puzzleState.all.push({
+      ...pick, i: `local-${source}-${today}`, d: today, a: Date.now(),
+      n: pick.n || (source === 'lichess' ? 'Puzzle du jour · Lichess' : 'Problème du jour · Chess.com')
+    });
+  }
+}
+function loadLivePuzzleCache() {
+  try {
+    const cache = JSON.parse(localStorage.getItem(PUZZLE_LIVE_KEY) || 'null');
+    const fresh = (cache?.puzzles || []).map(normalizePuzzle).filter(Boolean);
+    // On garde les énigmes quotidiennes des 14 derniers jours (la bibliothèque s'enrichit chaque jour).
+    const minDate = shiftDay(puzzleToday(), -14);
+    mergePuzzleList(fresh.filter(p => !p.d || p.d >= minDate));
+  } catch {}
+}
+function saveLivePuzzleCache(puzzles, date) {
+  try {
+    const cache = JSON.parse(localStorage.getItem(PUZZLE_LIVE_KEY) || 'null');
+    const byId = new Map((cache?.puzzles || []).map(p => [p.i, p]));
+    for (const p of puzzles) byId.set(p.i, p);
+    const kept = [...byId.values()].sort((a, b) => (Number(!!b.d) - Number(!!a.d)) || String(b.d).localeCompare(String(a.d)) || (b.a - a.a)).slice(0, 90);
+    localStorage.setItem(PUZZLE_LIVE_KEY, JSON.stringify({ date, savedAt: Date.now(), puzzles: kept }));
+  } catch {}
+}
+async function initPuzzlesPage() {
+  if (!puzzleState.loaded) {
+    puzzleState.all = seedPuzzles.map(normalizePuzzle).filter(Boolean);
+    puzzleState.loaded = true;
+    loadLivePuzzleCache();
+    ensureLocalDailies();
+    renderPuzzleShell();
+  } else {
+    ensureLocalDailies();
+    renderPuzzleShell();
+  }
+  void refreshLivePuzzles();
+}
+// Récupère les énigmes du jour en direct (mises en cache par la fonction Netlify) et les fusionne avec la bibliothèque locale.
+async function refreshLivePuzzles() {
+  if (puzzleState.liveLoading || !navigator.onLine) return;
+  puzzleState.liveLoading = true;
+  try {
+    const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 5500);
+    const day = puzzleToday();
+    const res = await fetch(`/.netlify/functions/puzzles-daily?d=${day}`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+    clearTimeout(timer);
+    if (!res.ok) return;
+    const data = await res.json();
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || '')) ? data.date : day;
+    const fresh = (data.puzzles || []).map(normalizePuzzle).filter(Boolean);
+    if (!fresh.length) return;
+    // Les énigmes reçues portent la date du serveur pour garantir le renouvellement quotidien.
+    for (const p of fresh) if (!p.d || p.d === date) p.d = date;
+    puzzleState.lastLiveDate = date;
+    saveLivePuzzleCache(fresh, date);
+    mergePuzzleList(fresh);
+    ensureLocalDailies();
+    if (state.currentPage === 'puzzles') { renderPuzzleShell(); if (puzzleState.modal) renderPuzzleModal(); }
+  } catch {}
+  finally { puzzleState.liveLoading = false; }
+}
+function puzzleDailies() {
+  const dated = puzzleState.all.filter(p => p.d);
+  if (!dated.length) return [];
+  const official = dated.filter(p => p.k !== 'extra');
+  const pool = official.length ? official : dated;
+  const latest = pool.reduce((max, p) => p.d > max ? p.d : max, '');
+  return pool.filter(p => p.d === latest).sort((a, b) => (a.s === 'chesscom' ? 1 : 0) - (b.s === 'chesscom' ? 1 : 0) || (a.r - b.r));
+}
+function filteredPuzzles() {
+  const f = puzzleState.filter, term = f.search.trim().toLowerCase();
+  const list = puzzleState.all.filter(p => {
+    if (f.source !== 'all' && p.s !== f.source) return false;
+    if (f.theme !== 'all' && !puzzleThemes(p).includes(f.theme)) return false;
+    if (p.r < f.min || p.r > f.max) return false;
+    if (!term) return true;
+    return `${p.i} ${p.n} ${p.l} ${p.s} ${p.t}`.toLowerCase().includes(term);
+  });
+  const cmp = {
+    'easy-old': (a, b) => (a.r - b.r) || (a.a - b.a) || a.i.localeCompare(b.i),
+    'old-easy': (a, b) => (a.a - b.a) || (a.r - b.r) || a.i.localeCompare(b.i),
+    'hard-easy': (a, b) => (b.r - a.r) || (a.a - b.a) || a.i.localeCompare(b.i),
+    daily: (a, b) => (Number(!!b.d) - Number(!!a.d)) || String(b.d).localeCompare(String(a.d)) || (a.r - b.r) || (a.a - b.a)
+  }[f.sort] || ((a, b) => a.r - b.r);
+  return list.sort(cmp);
+}
+function renderPuzzleShell() {
+  const all = puzzleState.all;
+  const ratings = all.map(p => p.r);
+  const total = $('#puzzle-stat-total'), daily = $('#puzzle-stat-daily'), range = $('#puzzle-stat-range');
+  if (total) total.textContent = formatNumber(all.length);
+  if (daily) daily.textContent = formatNumber(puzzleDailies().length);
+  if (range) range.textContent = ratings.length ? `${Math.min(...ratings)}–${Math.max(...ratings)}` : '—';
+  const navCount = $('#puzzles-count'); if (navCount) navCount.textContent = formatNumber(all.length);
+  // Thèmes tactiques utiles pour le filtre.
+  const counts = new Map();
+  for (const p of all) for (const key of puzzleThemes(p)) if (PUZZLE_THEME_LABELS[key]) counts.set(key, (counts.get(key) || 0) + 1);
+  const select = $('#puzzle-theme');
+  if (select) {
+    const current = puzzleState.filter.theme;
+    select.innerHTML = '<option value="all">Tous les thèmes</option>' + [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([key, n]) => `<option value="${key}">${escapeHTML(t(PUZZLE_THEME_LABELS[key]))} (${n})</option>`).join('');
+    select.value = counts.has(current) ? current : 'all'; if (!counts.has(current)) puzzleState.filter.theme = 'all';
+  }
+  ['source', 'sort'].forEach(key => { const el = $(`#puzzle-${key}`); if (el) el.value = puzzleState.filter[key]; });
+  const search = $('#puzzle-search'); if (search && search.value !== puzzleState.filter.search) search.value = puzzleState.filter.search;
+  const minR = $('#puzzle-min-rating'), maxR = $('#puzzle-max-rating');
+  if (minR) minR.value = puzzleState.filter.min; if (maxR) maxR.value = puzzleState.filter.max;
+  const minL = $('#puzzle-min-label'), maxL = $('#puzzle-max-label');
+  if (minL) minL.textContent = puzzleState.filter.min; if (maxL) maxL.textContent = puzzleState.filter.max;
+  renderPuzzleDaily(); renderPuzzleUserStats(); renderPuzzleList();
+}
+// Statistiques officielles distinctes pour chaque rendez-vous quotidien et pour l'entraînement libre.
+function recordPuzzleResult(m, solved) {
+  if (!m || m.recorded) return;
+  m.recorded = true;
+  const stats = puzzleState.stats, p = m.p, today = puzzleToday();
+  if (p.d) {
+    const side = stats.daily[p.s] || (stats.daily[p.s] = emptyDailySide());
+    // Un seul résultat officiel par jour et par source : rejouer ou afficher la solution ensuite ne modifie plus la statistique.
+    if (side.lastDate === today) return;
+    side.played += 1; if (solved) side.solved += 1;
+    if (solved) { side.streak = side.lastDate === shiftDay(today, -1) && side.lastResult === 'solved' ? (side.streak || 0) + 1 : 1; side.lastResult = 'solved'; }
+    else { side.streak = 0; side.lastResult = 'failed'; }
+    side.lastDate = today;
+    side.best = Math.max(side.best || 0, side.streak || 0);
+  } else {
+    const tr = stats.training;
+    tr.played += 1; if (solved) tr.solved += 1; tr.wrong += Math.max(0, m.wrong || 0);
+    tr.history = [{ d: today, id: p.i, ok: !!solved, r: p.r, s: p.s, t: p.t }, ...(tr.history || [])].slice(0, 80);
+  }
+  savePuzzleStats();
+  renderPuzzleUserStats();
+}
+function puzzleSideStats(source) {
+  const side = puzzleState.stats.daily[source] || emptyDailySide();
+  const today = puzzleToday();
+  const doneToday = side.lastDate === today;
+  return {
+    today: doneToday ? (side.lastResult === 'solved' ? 'solved' : 'failed') : 'todo',
+    streak: doneToday ? side.streak : (side.lastDate === shiftDay(today, -1) && side.lastResult === 'solved' ? side.streak : 0),
+    best: side.best || 0, solved: side.solved || 0, played: side.played || 0,
+    rate: side.played ? Math.round(side.solved / side.played * 100) : 0
+  };
+}
+function renderPuzzleUserStats() {
+  const root = $('#puzzle-user-stats'); if (!root) return;
+  const li = puzzleSideStats('lichess'), cc = puzzleSideStats('chesscom'), tr = puzzleState.stats.training;
+  const trRate = tr.played ? Math.round(tr.solved / tr.played * 100) : 0;
+  // 7 derniers jours d'entraînement libre (pastilles).
+  const dayMap = new Map(); for (const h of tr.history || []) { const cur = dayMap.get(h.d) || { ok: 0, ko: 0 }; if (h.ok) cur.ok++; else cur.ko++; dayMap.set(h.d, cur); }
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const d = shiftDay(puzzleToday(), i - 6); const v = dayMap.get(d);
+    const cls = !v ? 'none' : v.ok && !v.ko ? 'ok' : v.ok && v.ko ? 'mix' : 'ko';
+    const label = new Date(`${d}T12:00:00Z`).toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+    return `<i class="pz-week-dot ${cls}" title="${escapeHTML(label)} · ${v ? `${v.ok} ✓ / ${v.ko} ✗` : '—'}"></i>`;
+  }).join('');
+  const sideCard = (kind, source, title, icon, s) => {
+    const badge = s.today === 'solved' ? '<span class="pz-stat-today ok"><i class="fa-solid fa-circle-check"></i> Résolu aujourd\'hui</span>' : s.today === 'failed' ? '<span class="pz-stat-today ko"><i class="fa-solid fa-circle-xmark"></i> Manqué aujourd\'hui</span>' : '<span class="pz-stat-today todo"><i class="fa-regular fa-clock"></i> À résoudre aujourd\'hui</span>';
+    return `<article class="puzzle-stat-card ${kind}">
+      <div class="pz-stat-head"><span class="pz-stat-icon"><i class="fa-solid ${icon}"></i></span><div><strong>${escapeHTML(title)}</strong><small>${source === 'lichess' ? 'Lichess · renouvelé chaque jour' : 'Chess.com · renouvelé chaque jour'}</small></div>${badge}</div>
+      <div class="pz-stat-grid">
+        <div><b>${formatNumber(s.streak)}</b><span>Série en cours</span></div>
+        <div><b>${formatNumber(s.best)}</b><span>Meilleure série</span></div>
+        <div><b>${formatNumber(s.solved)}</b><span>Résolus</span></div>
+        <div><b>${s.played ? `${s.rate} %` : '—'}</b><span>Taux de réussite</span></div>
+      </div>
+    </article>`;
+  };
+  root.innerHTML = `<div class="puzzle-user-stats-head"><div><span class="eyebrow">TES STATISTIQUES D'ÉNIGMES</span><h2>Tes performances, séparément pour chaque défi.</h2></div><span class="pz-stats-saved"><i class="fa-solid fa-cloud-arrow-up"></i> Enregistrées sur cet appareil</span></div>
+    <div class="puzzle-stat-cards">
+      ${sideCard('lichess', 'lichess', 'Puzzle du jour · Lichess', 'fa-puzzle-piece', li)}
+      ${sideCard('chesscom', 'chesscom', 'Problème du jour · Chess.com', 'fa-chess-board', cc)}
+      <article class="puzzle-stat-card training">
+        <div class="pz-stat-head"><span class="pz-stat-icon"><i class="fa-solid fa-dumbbell"></i></span><div><strong>Entraînement libre</strong><small>Bibliothèque complète · hors défis du jour</small></div><span class="pz-stat-today free"><i class="fa-solid fa-infinity"></i> Illimité</span></div>
+        <div class="pz-stat-grid">
+          <div><b>${formatNumber(tr.solved)}</b><span>Énigmes résolues</span></div>
+          <div><b>${tr.played ? `${trRate} %` : '—'}</b><span>Taux de réussite</span></div>
+          <div><b>${formatNumber(tr.played)}</b><span>Sessions jouées</span></div>
+          <div><b>${formatNumber(tr.wrong)}</b><span>Erreurs commises</span></div>
+        </div>
+        <div class="pz-stat-week"><span>7 derniers jours</span><div>${week}</div></div>
+      </article>
+    </div>`;
+  translateTree(root);
+}
+function renderPuzzleDaily() {
+  const root = $('#puzzle-daily-card'); if (!root) return;
+  const dailies = puzzleDailies();
+  if (!dailies.length) { root.innerHTML = '<div class="chart-empty">Aucune énigme du jour disponible pour le moment.</div>'; return; }
+  const day = formatPuzzleDay(dailies[0].d);
+  root.innerHTML = `<div class="puzzle-daily-head"><span class="puzzle-day-pill"><i class="fa-solid fa-calendar-day"></i> ÉNIGME DU JOUR</span><span class="puzzle-daily-date">${escapeHTML(day)}</span></div>
+    <div class="puzzle-daily-items">${dailies.slice(0, 3).map(p => {
+      const solved = puzzleState.solved.has(p.i);
+      const title = p.n || (p.s === 'lichess' ? 'Composition tactique Lichess' : 'Énigme quotidienne Chess.com');
+      const themes = puzzleThemes(p).map(puzzleThemeLabel).filter(Boolean).slice(0, 2);
+      const dailyKind = p.s === 'chesscom' ? 'Problème du jour' : 'Puzzle du jour';
+      return `<button type="button" class="puzzle-daily-item${solved ? ' solved' : ''}" data-puzzle-open="${escapeHTML(p.i)}">
+        <span class="puzzle-daily-thumb">${miniBoardMarkup(p.f)}</span>
+        <span class="puzzle-daily-info"><span class="puzzle-daily-source">${p.s === 'chesscom' ? '<img src="images/chesscom-mark.svg" alt="" />' : '<img src="images/lichess-mark.svg" alt="" />'} ${dailyKind} · ${puzzleSourceLabel(p)} ${solved ? '<em><i class="fa-solid fa-check"></i> Résolu</em>' : ''}</span><strong>${escapeHTML(title)}</strong><small>Niveau ${formatNumber(p.r)}${themes.length ? ` · ${escapeHTML(themes.join(' · '))}` : ''}</small><span class="puzzle-play-link">Jouer l'énigme <i class="fa-solid fa-arrow-right"></i></span></span>
+      </button>`;
+    }).join('')}</div>`;
+}
+function renderPuzzleList() {
+  const list = $('#puzzle-list'), count = $('#puzzle-count'), more = $('#puzzle-load-more');
+  if (!list) return;
+  const filtered = filteredPuzzles(); const visible = filtered.slice(0, puzzleState.shown);
+  if (count) count.textContent = `${formatNumber(filtered.length)} énigme${filtered.length > 1 ? 's' : ''} sur ${formatNumber(puzzleState.all.length)}`;
+  const note = document.querySelector('.puzzle-order-note');
+  if (note) note.textContent = { 'easy-old': 'Tri : facile → difficile, ancien → récent', 'old-easy': 'Tri : ancien → récent, facile → difficile', 'hard-easy': 'Tri : difficile → facile', daily: 'Tri : énigmes du jour d\'abord' }[puzzleState.filter.sort] || '';
+  if (!visible.length) {
+    list.innerHTML = '<div class="puzzle-empty"><i class="fa-solid fa-puzzle-piece"></i><strong>Aucune énigme ne correspond à ces filtres</strong><p>Élargis la plage de niveau ou réinitialise les filtres pour retrouver toute la bibliothèque.</p></div>';
+    if (more) more.hidden = true; return;
+  }
+  list.innerHTML = visible.map(p => {
+    const solved = puzzleState.solved.has(p.i);
+    const labels = puzzleThemes(p).map(puzzleThemeLabel).filter(Boolean);
+    const primary = labels.filter(l => !['Court', 'Long', 'Milieu de partie', 'Finale', 'Position gagnante', 'Avantage'].includes(l));
+    const shownThemes = (primary.length ? primary : labels).slice(0, 3);
+    const title = p.n || `${puzzleSourceLabel(p)} #${p.i.replace(/^[a-z]+-/, '')}`;
+    const added = p.a ? new Date(p.a).toLocaleDateString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+    return `<button type="button" class="puzzle-card${solved ? ' solved' : ''}" data-puzzle-open="${escapeHTML(p.i)}">
+      <span class="puzzle-card-thumb">${miniBoardMarkup(p.f, { flipped: String(p.f).split(' ')[1] === 'b' })}</span>
+      <span class="puzzle-card-body">
+        <span class="puzzle-card-top"><span class="puzzle-source-badge ${p.s}">${p.s === 'chesscom' ? '<img src="images/chesscom-mark.svg" alt="" />' : '<img src="images/lichess-mark.svg" alt="" />'} ${puzzleSourceLabel(p)}</span><span class="puzzle-rating-badge"><i class="fa-solid fa-gauge-high"></i> ${formatNumber(p.r)} Elo</span>${p.d ? '<span class="puzzle-daily-badge"><i class="fa-solid fa-star"></i> Du jour</span>' : ''}${solved ? '<span class="puzzle-solved-badge"><i class="fa-solid fa-check"></i> Résolue</span>' : ''}</span>
+        <strong class="puzzle-card-title">${escapeHTML(title)}</strong>
+        <span class="puzzle-tags">${shownThemes.map(t => `<i>${escapeHTML(t)}</i>`).join('')}</span>
+        <span class="puzzle-card-meta"><span>${p.m.split(/\s+/).length} demi-coups</span>${added ? `<span>Ajoutée le ${escapeHTML(added)}</span>` : ''}<span class="puzzle-card-open">Résoudre <i class="fa-solid fa-arrow-right"></i></span></span>
+      </span>
+    </button>`;
+  }).join('');
+  if (more) { const remaining = filtered.length - visible.length; more.hidden = remaining <= 0; more.textContent = `Afficher plus d'énigmes (${formatNumber(remaining)} restantes)`; }
+}
+function puzzleBoardMarkup(m) {
+  const board = m.chess.board();
+  const styleKey = BOARD_STYLES[state.settings.boardStyle] ? state.settings.boardStyle : 'wood-dark';
+  const palette = BOARD_STYLES[styleKey] || BOARD_STYLES['wood-dark'];
+  const ranks = m.flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const files = m.flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const targets = new Map((m.targets || []).map(t => [t.to, t]));
+  let cells = '';
+  for (const r of ranks) for (const c of files) {
+    const piece = board[r][c]; const isDark = (r + c) % 2 === 1; const sq = 'abcdefgh'[c] + (8 - r);
+    const cls = ['pz-square', isDark ? 'dark' : 'light'];
+    if (m.selected === sq) cls.push('selected');
+    if (m.hint === sq) cls.push('hint');
+    if (m.lastMove && m.lastMove.from === sq) cls.push('last-from');
+    if (m.lastMove && m.lastMove.to === sq) cls.push('last-to');
+    if (targets.has(sq)) cls.push(piece ? 'target-capture' : 'target');
+    if (m.chess.inCheck() && piece?.type === 'k' && piece.color === m.chess.turn()) cls.push('in-check');
+    cells += `<button type="button" class="${cls.join(' ')}" data-pz-sq="${sq}" aria-label="Case ${sq}">${piece ? `<img src="${pieceSrc(piece.color, piece.type)}" alt="" draggable="false" />` : ''}${targets.has(sq) && !piece ? '<i class="pz-dot"></i>' : ''}${targets.has(sq) && piece ? '<i class="pz-ring"></i>' : ''}${(m.flipped ? c === 7 : c === 0) ? `<small class="pz-coord">${8 - r}</small>` : ''}${(m.flipped ? r === 0 : r === 7) ? `<small class="pz-coord file">${'abcdefgh'[c]}</small>` : ''}</button>`;
+  }
+  return `<div class="pz-board${m.shake ? ' shake' : ''}" style="--ml:${palette.light};--ms:${palette.dark}" role="grid" aria-label="Échiquier de l'énigme">${cells}</div>`;
+}
+function openPuzzleModal(id) {
+  const p = puzzleState.all.find(item => item.i === id); if (!p) return;
+  let chess; try { chess = new Chess(p.f); } catch { return toast('Position de puzzle illisible.', 'error'); }
+  let setupMove = null;
+  if (p.u) { try { setupMove = chess.move(parseUciMove(p.u)); } catch {} }
+  const solution = p.m.split(/\s+/).filter(Boolean);
+  if (!solution.length) return toast('Solution du puzzle indisponible.', 'error');
+  const solverColor = chess.turn();
+  puzzleState.modal = {
+    p, chess, initialFen: p.f, solution, step: 0, solverColor, flipped: solverColor === 'b', selected: null, targets: [],
+    lastMove: setupMove ? { from: setupMove.from, to: setupMove.to } : null, status: 'playing', message: 'À toi de jouer : trouve le meilleur coup.', attempts: 0,
+    wrong: 0, hints: 0, recorded: false,
+    hint: null, auto: false, token: ++puzzleState.session, promo: null, shake: false
+  };
+  renderPuzzleModal();
+  const dialog = $('#puzzle-solver-overlay .puzzle-modal'); dialog?.focus({ preventScroll: true });
+}
+function closePuzzleModal() {
+  puzzleState.session++; puzzleState.modal = null;
+  const root = $('#puzzle-modal-root'); if (root) root.innerHTML = '';
+  document.body.classList.remove('puzzle-modal-open');
+}
+function renderPuzzleModal() {
+  const root = $('#puzzle-modal-root'), m = puzzleState.modal; if (!root) return;
+  if (!m) { root.innerHTML = ''; document.body.classList.remove('puzzle-modal-open'); return; }
+  document.body.classList.add('puzzle-modal-open');
+  const p = m.p, labels = puzzleThemes(p).map(puzzleThemeLabel).filter(Boolean);
+  const solved = m.status === 'solved', revealed = m.status === 'revealed';
+  const promo = m.promo ? `<div class="pz-promo" role="group" aria-label="Choisir une pièce de promotion">${[['q', 'Dame'], ['r', 'Tour'], ['b', 'Fou'], ['n', 'Cavalier']].map(([code, label]) => `<button type="button" data-pz-promo="${code}" title="Promouvoir en ${label}"><img src="${pieceSrc(m.chess.turn(), code)}" alt="${label}" /></button>`).join('')}</div>` : '';
+  const history = m.solution.slice(0, m.step).map((uci, i) => {
+    let san = uci; try { const tmp = new Chess(m.solverColor === 'w' ? m.chess.fen() : m.chess.fen()); san = uci; } catch {}
+    return `<span class="pz-move ${i % 2 === 0 ? 'mine' : 'opp'}">${escapeHTML(uciToSanAtStep(m, i))}</span>`;
+  }).join('');
+  root.innerHTML = `<div class="puzzle-solver-overlay${solved ? ' is-solved' : ''}" id="puzzle-solver-overlay">
+    <section class="puzzle-modal" role="dialog" aria-modal="true" aria-labelledby="pz-title" tabindex="-1">
+      <button type="button" class="puzzle-modal-close" data-pz-close aria-label="Fermer l'énigme"><i class="fa-solid fa-xmark"></i></button>
+      <div class="puzzle-modal-board-col">
+        <div class="puzzle-modal-board-wrap"><span class="pz-side-tag">${m.solverColor === 'w' ? 'Trait aux Blancs' : 'Trait aux Noirs'}</span>${puzzleBoardMarkup(m)}${promo}${solved ? '<div class="pz-solved-stamp"><i class="fa-solid fa-check"></i> Résolue</div>' : revealed ? '<div class="pz-solved-stamp revealed"><i class="fa-solid fa-eye"></i> Solution</div>' : ''}</div>
+        <div class="pz-actions"><button type="button" class="button button-outline button-small" data-pz-hint><i class="fa-solid fa-lightbulb"></i> Indice</button><button type="button" class="button button-outline button-small" data-pz-solution><i class="fa-solid fa-eye"></i> Solution</button><button type="button" class="button button-outline button-small" data-pz-reset><i class="fa-solid fa-rotate-left"></i> Recommencer</button></div>
+      </div>
+      <div class="puzzle-modal-info">
+        <div class="puzzle-modal-badges"><span class="puzzle-source-badge ${p.s}">${p.s === 'chesscom' ? '<img src="images/chesscom-mark.svg" alt="" />' : '<img src="images/lichess-mark.svg" alt="" />'} ${puzzleSourceLabel(p)}</span><span class="puzzle-rating-badge"><i class="fa-solid fa-gauge-high"></i> ${formatNumber(p.r)} Elo</span>${p.d ? '<span class="puzzle-daily-badge"><i class="fa-solid fa-star"></i> Du jour</span>' : ''}</div>
+        <h2 id="pz-title">${escapeHTML(p.n || `Énigme ${puzzleSourceLabel(p)}`)}</h2>
+        <p class="pz-sub">${p.d ? `Énigme du jour du ${escapeHTML(formatPuzzleDay(p.d))} · ` : ''}Les Blancs et les Noirs jouent le meilleur coup. À toi de trouver la combinaison !</p>
+        <div class="pz-status ${solved ? 'ok' : revealed ? 'revealed' : m.shake ? 'bad' : ''}" aria-live="polite"><i class="fa-solid ${solved ? 'fa-circle-check' : revealed ? 'fa-eye' : m.shake ? 'fa-circle-xmark' : m.auto ? 'fa-hourglass-half' : 'fa-chess-knight'}"></i><span>${escapeHTML(m.message)}</span></div>
+        <div class="pz-progress"><div><span>Progression</span><strong>${Math.min(m.step, m.solution.length)} / ${m.solution.length} demi-coups</strong></div><div class="pz-progress-track"><i style="width:${Math.round(Math.min(m.step, m.solution.length) / m.solution.length * 100)}%"></i></div></div>
+        ${history ? `<div class="pz-line"><span>Ligne jouée</span><div>${history}</div></div>` : ''}
+        <div class="pz-tags">${labels.slice(0, 6).map(t => `<i>${escapeHTML(t)}</i>`).join('')}</div>
+        ${p.d || p.l ? `<a class="pz-source-link" href="${escapeHTML(p.l || '#')}" target="_blank" rel="noopener noreferrer">${p.s === 'chesscom' ? 'Voir sur Chess.com' : 'Voir sur Lichess'} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : ''}
+        <div class="pz-tip"><i class="fa-solid fa-circle-info"></i> Le coup de mise en place de l'adversaire est déjà joué. Clique sur une pièce puis sur sa case d'arrivée.</div>
+      </div>
+    </section>
+  </div>`;
+}
+function uciToSanAtStep(m, index) {
+  // Rejoue la ligne depuis la position de départ du solveur pour afficher des coups lisibles (Cxf7, O-O…).
+  try {
+    const c = new Chess(m.initialFen);
+    if (m.p.u) c.move(parseUciMove(m.p.u));
+    for (let i = 0; i <= index; i++) { const mv = c.move(parseUciMove(m.solution[i])); if (i === index) return mv?.san || m.solution[i]; }
+  } catch {}
+  return m.solution[index] || '';
+}
+function puzzleWrong(m) {
+  m.attempts++; m.wrong = (m.wrong || 0) + 1; m.selected = null; m.targets = []; m.hint = null; m.shake = true; m.auto = false;
+  m.message = m.attempts >= 3 ? "Toujours pas : utilise l'indice ou observe les pièces non défendues et les cases de mat." : "Ce n'est pas le coup attendu. Vérifie les échecs, les captures et les menaces.";
+  renderPuzzleModal();
+  const token = m.token; setTimeout(() => { if (puzzleState.modal === m && m.token === token) { m.shake = false; } }, 500);
+}
+async function playPuzzleMove(from, to, promotion = '') {
+  const m = puzzleState.modal; if (!m || m.auto || m.status !== 'playing') return;
+  const uci = from + to + (promotion || '');
+  if (uci !== m.solution[m.step]) { puzzleWrong(m); return; }
+  let played; try { played = m.chess.move({ from, to, promotion: promotion || undefined }); } catch {}
+  if (!played) { puzzleWrong(m); return; }
+  m.lastMove = { from: played.from, to: played.to }; m.selected = null; m.targets = []; m.hint = null; m.promo = null; m.shake = false; m.attempts = 0; m.step++;
+  playMoveSound(soundForMove(played));
+  if (m.step >= m.solution.length) { markPuzzleSolved(m); return; }
+  m.auto = true; m.message = 'Bien joué ! L’adversaire répond…'; renderPuzzleModal();
+  const token = m.token;
+  setTimeout(() => {
+    if (puzzleState.modal !== m || m.token !== token) return;
+    let reply = null; try { reply = m.chess.move(parseUciMove(m.solution[m.step])); } catch {}
+    m.lastMove = reply ? { from: reply.from, to: reply.to } : m.lastMove; m.step++; m.auto = false;
+    if (reply) playMoveSound(soundForMove(reply));
+    if (m.step >= m.solution.length) { markPuzzleSolved(m); return; }
+    m.message = 'À toi de jouer : poursuis la combinaison.'; renderPuzzleModal();
+  }, 520);
+}
+function markPuzzleSolved(m) {
+  m.status = 'solved'; m.auto = false; m.selected = null; m.targets = []; m.hint = null;
+  m.message = m.attempts === 0 ? 'Énigme résolue sans erreur ! Tactique maîtrisée.' : 'Énigme résolue ! Rejoue-la pour ancrer le motif.';
+  if (!puzzleState.solved.has(m.p.i)) { puzzleState.solved.add(m.p.i); saveSolvedPuzzles(puzzleState.solved); }
+  recordPuzzleResult(m, true);
+  playMoveSound('end');
+  renderPuzzleModal(); renderPuzzleList(); renderPuzzleDaily();
+}
+function revealPuzzleSolution() {
+  const m = puzzleState.modal; if (!m || m.auto) return;
+  if (m.status === 'solved') return;
+  m.auto = true; m.selected = null; m.targets = []; m.hint = null; m.promo = null; m.message = 'Solution en cours d’affichage…';
+  renderPuzzleModal();
+  const token = m.token;
+  const advance = () => {
+    if (puzzleState.modal !== m || m.token !== token) return;
+    if (m.step >= m.solution.length) {
+      m.auto = false; m.status = 'revealed'; m.message = 'Solution complète affichée. Recommence pour la retrouver seul.';
+      recordPuzzleResult(m, false); renderPuzzleModal(); return;
+    }
+    let mv = null; try { mv = m.chess.move(parseUciMove(m.solution[m.step])); } catch {}
+    m.lastMove = mv ? { from: mv.from, to: mv.to } : m.lastMove; m.step++; renderPuzzleModal();
+    setTimeout(advance, 640);
+  };
+  advance();
+}
+function bindPuzzleEvents() {
+  const page = $('#page-puzzles'); if (!page) return;
+  page.addEventListener('click', event => {
+    const open = event.target.closest('[data-puzzle-open]');
+    if (open) { openPuzzleModal(open.dataset.puzzleOpen); return; }
+    if (event.target.closest('#puzzle-random')) {
+      const pool = filteredPuzzles(); const pick = pool[Math.floor(Math.random() * pool.length)] || puzzleState.all[Math.floor(Math.random() * puzzleState.all.length)];
+      if (pick) openPuzzleModal(pick.i); return;
+    }
+    if (event.target.closest('#puzzle-start-easy')) {
+      const f = puzzleState.filter; f.sort = 'easy-old'; const el = $('#puzzle-sort'); if (el) el.value = 'easy-old';
+      const first = filteredPuzzles()[0]; if (first) openPuzzleModal(first.i); else toast('Aucune énigme dans cette sélection.', 'error'); return;
+    }
+    if (event.target.closest('#puzzle-start-daily')) { const d = puzzleDailies()[0]; if (d) openPuzzleModal(d.i); return; }
+    if (event.target.closest('#puzzle-load-more')) { puzzleState.shown += 24; renderPuzzleList(); return; }
+    if (event.target.closest('#puzzle-reset-filters')) {
+      puzzleState.filter = { search: '', source: 'all', theme: 'all', sort: 'easy-old', min: 600, max: 2600 }; puzzleState.shown = 24; renderPuzzleShell(); return;
+    }
+  });
+  $('#puzzle-search')?.addEventListener('input', event => {
+    const value = event.target.value; clearTimeout(puzzleState.searchTimer);
+    puzzleState.searchTimer = setTimeout(() => { puzzleState.filter.search = value; puzzleState.shown = 24; renderPuzzleList(); }, 160);
+  });
+  $('#puzzle-source')?.addEventListener('change', event => { puzzleState.filter.source = event.target.value; puzzleState.shown = 24; renderPuzzleList(); });
+  $('#puzzle-theme')?.addEventListener('change', event => { puzzleState.filter.theme = event.target.value; puzzleState.shown = 24; renderPuzzleList(); });
+  $('#puzzle-sort')?.addEventListener('change', event => { puzzleState.filter.sort = event.target.value; puzzleState.shown = 24; renderPuzzleList(); });
+  const onRange = () => {
+    let min = Number($('#puzzle-min-rating')?.value || 600), max = Number($('#puzzle-max-rating')?.value || 2600);
+    if (min > max - 50) { if (document.activeElement?.id === 'puzzle-min-rating') { min = Math.max(600, max - 50); $('#puzzle-min-rating').value = min; } else { max = Math.min(2600, min + 50); $('#puzzle-max-rating').value = max; } }
+    puzzleState.filter.min = min; puzzleState.filter.max = max;
+    if ($('#puzzle-min-label')) $('#puzzle-min-label').textContent = min; if ($('#puzzle-max-label')) $('#puzzle-max-label').textContent = max;
+    puzzleState.shown = 24; renderPuzzleList();
+  };
+  $('#puzzle-min-rating')?.addEventListener('input', onRange); $('#puzzle-max-rating')?.addEventListener('input', onRange);
+
+  const root = $('#puzzle-modal-root');
+  root?.addEventListener('click', event => {
+    const m = puzzleState.modal;
+    if (event.target.id === 'puzzle-solver-overlay' || event.target.closest('[data-pz-close]')) { closePuzzleModal(); return; }
+    if (!m) return;
+    if (event.target.closest('[data-pz-reset]')) { openPuzzleModal(m.p.i); return; }
+    if (event.target.closest('[data-pz-hint]')) {
+      if (m.auto || m.status !== 'playing') return;
+      const expected = m.solution[m.step] || ''; const from = expected.slice(0, 2);
+      const piece = m.chess.get(from);
+      m.hint = from; m.hints = (m.hints || 0) + 1; m.selected = null; m.targets = []; m.shake = false;
+      m.message = piece ? `Indice : concentre-toi sur la pièce en ${from}.` : 'Indice : observe les cases autour du roi adverse.';
+      renderPuzzleModal(); return;
+    }
+    if (event.target.closest('[data-pz-solution]')) { revealPuzzleSolution(); return; }
+    const promoBtn = event.target.closest('[data-pz-promo]');
+    if (promoBtn && m.promo) { const { from, to } = m.promo; m.promo = null; void playPuzzleMove(from, to, promoBtn.dataset.pzPromo); return; }
+    const sq = event.target.closest('[data-pz-sq]')?.dataset.pzSq;
+    if (!sq || m.auto || m.status !== 'playing') return;
+    if (m.promo) { m.promo = null; renderPuzzleModal(); return; }
+    if (m.selected && m.targets.some(t => t.to === sq)) {
+      const options = m.targets.filter(t => t.to === sq);
+      if (options.some(t => t.promotion)) { m.promo = { from: m.selected, to: sq }; renderPuzzleModal(); return; }
+      void playPuzzleMove(m.selected, sq); return;
+    }
+    const piece = m.chess.get(sq);
+    if (piece && piece.color === m.chess.turn()) {
+      m.selected = sq; m.targets = m.chess.moves({ square: sq, verbose: true }); m.hint = null; m.shake = false;
+      m.message = 'Choisis la case d’arrivée.'; renderPuzzleModal();
+    } else { m.selected = null; m.targets = []; renderPuzzleModal(); }
+  });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && puzzleState.modal) closePuzzleModal(); });
+}
+
+// ============================================================================
+// MESSAGERIE — un fil privé par joueur, boîte de réception unique côté admin
+// ============================================================================
+const supportState = { thread: null, messages: [], pollTimer: null, loading: false, adminThreads: [], adminActive: null, adminThread: null, adminMessages: [] };
+const supportThreadRef = uid => doc(db, 'supportThreads', uid);
+const supportMessagesCol = uid => collection(db, 'supportThreads', uid, 'messages');
+function chatTime(value) {
+  let d = null;
+  if (value && typeof value.toDate === 'function') d = value.toDate();
+  else if (value && typeof value.seconds === 'number') d = new Date(value.seconds * 1000);
+  else if (value) d = new Date(value);
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(getLocale(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+function updateMessageBadge(unread = supportState.thread?.userUnread || 0) {
+  const badge = $('#messages-nav-count'); if (!badge) return;
+  const count = Math.max(0, Number(unread) || 0);
+  badge.textContent = count ? String(count) : '';
+  badge.classList.toggle('hidden', !count);
+}
+function stopMessagePolling() { clearInterval(supportState.pollTimer); supportState.pollTimer = null; }
+function startMessagePolling() {
+  stopMessagePolling();
+  supportState.pollTimer = setInterval(() => { if (state.currentPage === 'messages' && state.user && document.visibilityState === 'visible') void loadUserMessages({ silent: true }); }, 15000);
+}
+async function loadUserMessageSummary() {
+  if (!state.user) return;
+  try { const snap = await getDoc(supportThreadRef(state.user.uid)); if (snap.exists()) { supportState.thread = snap.data(); updateMessageBadge(snap.data().userUnread || 0); } } catch {}
+}
+async function openMessagesPage() {
+  if (!state.user) return;
+  await loadUserMessages();
+  startMessagePolling();
+}
+async function loadUserMessages({ silent = false } = {}) {
+  if (!state.user || supportState.loading) return;
+  supportState.loading = true;
+  const uid = state.user.uid;
+  try {
+    const threadSnap = await getDoc(supportThreadRef(uid));
+    const thread = threadSnap.exists() ? threadSnap.data() : null;
+    let messages = [];
+    if (thread) {
+      const snap = await getDocs(query(supportMessagesCol(uid), orderBy('createdAt', 'asc'), limit(300)));
+      messages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    }
+    supportState.thread = thread; supportState.messages = messages;
+    const unread = Number(thread?.userUnread) || 0;
+    updateMessageBadge(unread);
+    renderUserMessages();
+    if (thread && unread > 0) {
+      supportState.thread = { ...thread, userUnread: 0 };
+      updateMessageBadge(0);
+      setDoc(supportThreadRef(uid), { userUnread: 0, userReadAt: serverTimestamp() }, { merge: true }).catch(() => {});
+    }
+  } catch (error) {
+    console.warn('Messagerie :', error);
+    if (!silent) {
+      const list = $('#messages-list');
+      if (list) list.innerHTML = `<div class="messages-empty"><i class="fa-solid fa-triangle-exclamation"></i><strong>Messagerie momentanément indisponible</strong><p>${escapeHTML(error?.message || 'Vérifie ta connexion puis réessaie.')}</p></div>`;
+    }
+  } finally { supportState.loading = false; }
+}
+function renderUserMessages() {
+  const list = $('#messages-list'), sub = $('#messages-thread-sub'); if (!list) return;
+  const thread = supportState.thread, messages = supportState.messages || [];
+  if (!thread || !messages.length) {
+    if (sub) sub.textContent = 'Aucun message pour le moment.';
+    list.innerHTML = `<div class="messages-empty"><i class="fa-regular fa-comments"></i><strong>La conversation commence ici</strong><p>Une question sur ton abonnement, un bug, une idée d'amélioration ? Envoie ton premier message.</p></div>`;
+    return;
+  }
+  if (sub) sub.textContent = `${thread.subject || 'Conversation'} · ${messages.length} message${messages.length > 1 ? 's' : ''}`;
+  const wasNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  list.innerHTML = messages.map(m => {
+    const mine = m.sender !== 'admin';
+    return `<article class="chat-message ${mine ? 'from-user' : 'from-admin'}">
+      <div class="chat-avatar">${mine ? '<i class="fa-solid fa-user"></i>' : '<img src="images/chessanalyx-mark.svg" alt="" />'}</div>
+      <div class="chat-bubble-wrap"><div class="chat-meta"><strong>${mine ? 'Vous' : 'Équipe ChessAnalyx'}</strong><time>${escapeHTML(chatTime(m.createdAt))}</time></div><div class="chat-bubble">${escapeHTML(m.text || '').replace(/\n/g, '<br>')}</div></div>
+    </article>`;
+  }).join('');
+  if (wasNearBottom || !list.dataset.scrolled) { list.scrollTop = list.scrollHeight; list.dataset.scrolled = '1'; }
+}
+function bindMessageEvents() {
+  const form = $('#message-form'); if (!form) return;
+  const counter = $('#message-chars'), text = $('#message-text');
+  text?.addEventListener('input', () => { if (counter) counter.textContent = `${text.value.length} / 4000`; });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!state.user) return toast('Connexion requise.', 'error');
+    const subject = $('#message-subject').value.trim(), category = $('#message-category').value || 'general', body = $('#message-text').value.trim();
+    if (!subject) return toast('Indique un objet pour ton message.', 'error');
+    if (body.length < 2) return toast('Écris ton message avant de l’envoyer.', 'error');
+    const btn = $('#message-send'); setBusy(btn, true, 'Envoi…');
+    try {
+      const uid = state.user.uid;
+      const first = !supportState.thread;
+      const msgRef = doc(supportMessagesCol(uid));
+      await setDoc(msgRef, { sender: 'user', text: body, createdAt: serverTimestamp() });
+      const threadPatch = { subject, category, userName: displayName(state.user), userEmail: state.user.email || '', lastMessage: body.slice(0, 180), lastSender: 'user', updatedAt: serverTimestamp(), adminUnread: increment(1), userUnread: 0 };
+      if (first) threadPatch.createdAt = serverTimestamp();
+      await setDoc(supportThreadRef(uid), threadPatch, { merge: true });
+      $('#message-text').value = ''; if (counter) counter.textContent = '0 / 4000';
+      if (first) $('#message-subject').value = subject;
+      toast('Message envoyé à l’équipe ChessAnalyx.');
+      supportState.loading = false;
+      await loadUserMessages({ silent: true });
+    } catch (error) { console.warn('Envoi message :', error); toast('Impossible d’envoyer le message pour le moment. Réessaie.', 'error'); }
+    finally { setBusy(btn, false); }
+  });
+  $('#messages-refresh')?.addEventListener('click', async event => { const btn = event.currentTarget; setBusy(btn, true, 'Actualisation…'); await loadUserMessages(); setBusy(btn, false); });
+}
+$('#message-text')?.addEventListener('input', () => { const c = $('#message-chars'); if (c) c.textContent = `${$('#message-text').value.length} / 4000`; });
+
+// --- Administration : boîte de réception unique et réponses ---
+async function loadAdminThreads() {
+  const listEl = $('#admin-thread-list'); if (!listEl || !auth.currentUser) return;
+  try {
+    const data = await adminRequest('support-chat', { action: 'list' });
+    supportState.adminThreads = data.threads || [];
+    renderAdminThreadList();
+    if (supportState.adminActive && supportState.adminThreads.some(t => t.uid === supportState.adminActive)) {
+      // Garde le fil ouvert ; le rafraîchissement manuel recharge les messages.
+    } else if (supportState.adminActive) {
+      supportState.adminActive = null; supportState.adminThread = null; supportState.adminMessages = []; renderAdminConversation();
+    }
+  } catch (error) { listEl.innerHTML = `<div class="chat-empty"><i class="fa-solid fa-triangle-exclamation"></i><p>${escapeHTML(error.message || 'Messages indisponibles.')}</p></div>`; }
+}
+function renderAdminThreadList() {
+  const listEl = $('#admin-thread-list'); if (!listEl) return;
+  const threads = supportState.adminThreads || [];
+  if (!threads.length) { listEl.innerHTML = '<div class="chat-empty"><i class="fa-regular fa-comments"></i><p>Aucune conversation pour le moment. Les messages des joueurs apparaîtront ici.</p></div>'; return; }
+  listEl.innerHTML = threads.map(t => {
+    const initial = String(t.userName || t.userEmail || 'J').charAt(0).toUpperCase();
+    return `<button type="button" class="admin-thread-item${supportState.adminActive === t.uid ? ' active' : ''}${Number(t.adminUnread) > 0 ? ' unread' : ''}" data-admin-thread="${escapeHTML(t.uid)}">
+      <span class="admin-thread-avatar">${initial}</span>
+      <span class="admin-thread-copy"><span class="admin-thread-top"><strong>${escapeHTML(t.userName || 'Joueur')}</strong><time>${escapeHTML(chatTime(t.updatedAt))}</time></span><span class="admin-thread-subject">${escapeHTML(t.subject || 'Sans objet')}${Number(t.adminUnread) > 0 ? ` <b class="admin-unread-dot">${Number(t.adminUnread)}</b>` : ''}</span><small>${escapeHTML(t.lastSender === 'admin' ? 'Vous : ' : '')}${escapeHTML(t.lastMessage || '')}</small></span>
+    </button>`;
+  }).join('');
+}
+async function openAdminThread(uid) {
+  if (!uid) return;
+  supportState.adminActive = uid;
+  renderAdminThreadList();
+  const box = $('#admin-thread-messages'); if (box) box.innerHTML = '<div class="chat-empty"><i class="fa-solid fa-spinner fa-spin"></i><p>Chargement de la conversation…</p></div>';
+  try {
+    const data = await adminRequest('support-chat', { action: 'thread', uid });
+    supportState.adminActive = uid; supportState.adminThread = data.thread || null; supportState.adminMessages = data.messages || [];
+    renderAdminConversation();
+    void loadAdminThreads();
+  } catch (error) { if (box) box.innerHTML = `<div class="chat-empty"><i class="fa-solid fa-triangle-exclamation"></i><p>${escapeHTML(error.message)}</p></div>`; }
+}
+function renderAdminConversation() {
+  const head = $('#admin-thread-head'), box = $('#admin-thread-messages'), form = $('#admin-reply-form');
+  const t = supportState.adminThread, msgs = supportState.adminMessages || [];
+  if (!t || !supportState.adminActive) {
+    if (head) head.innerHTML = '<strong>Sélectionne une conversation</strong><span>Les messages des joueurs apparaissent ici.</span>';
+    if (box) box.innerHTML = '<div class="chat-empty"><i class="fa-regular fa-comments"></i><p>Aucune conversation ouverte.</p></div>';
+    form?.classList.add('hidden'); return;
+  }
+  if (head) head.innerHTML = `<div><strong>${escapeHTML(t.subject || 'Conversation')}</strong><span>${escapeHTML(t.userName || 'Joueur')} · ${escapeHTML(t.userEmail || '')}${t.category ? ` · ${escapeHTML(({ general: 'Question générale', billing: 'Abonnement & paiement', bug: 'Problème technique', idea: 'Suggestion' })[t.category] || t.category)}` : ''}</span></div><span class="admin-thread-count">${msgs.length} message${msgs.length > 1 ? 's' : ''}</span>`;
+  if (box) box.innerHTML = msgs.map(m => {
+    const fromAdmin = m.sender === 'admin';
+    return `<article class="chat-message ${fromAdmin ? 'from-admin' : 'from-user'}"><div class="chat-avatar">${fromAdmin ? '<img src="images/chessanalyx-mark.svg" alt="" />' : '<i class="fa-solid fa-user"></i>'}</div><div class="chat-bubble-wrap"><div class="chat-meta"><strong>${fromAdmin ? 'Équipe ChessAnalyx' : escapeHTML(t.userName || 'Joueur')}</strong><time>${escapeHTML(chatTime(m.createdAt))}</time></div><div class="chat-bubble">${escapeHTML(m.text || '').replace(/\n/g, '<br>')}</div></div></article>`;
+  }).join('') || '<div class="chat-empty"><p>Cette conversation est vide.</p></div>';
+  if (box) box.scrollTop = box.scrollHeight;
+  form?.classList.remove('hidden');
+}
+function bindAdminChatEvents() {
+  $('#admin-thread-list')?.addEventListener('click', event => { const btn = event.target.closest('[data-admin-thread]'); if (btn) void openAdminThread(btn.dataset.adminThread); });
+  $('#admin-msg-refresh')?.addEventListener('click', async event => {
+    const btn = event.currentTarget; setBusy(btn, true, 'Actualisation…');
+    await loadAdminThreads(); if (supportState.adminActive) await openAdminThread(supportState.adminActive);
+    setBusy(btn, false);
+  });
+  $('#admin-reply-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const uid = supportState.adminActive, textEl = $('#admin-reply-text'), text = textEl?.value.trim() || '';
+    if (!uid) return; if (!text) return toast('Écris une réponse avant de l’envoyer.', 'error');
+    const btn = $('#admin-reply-send'); setBusy(btn, true, 'Envoi…');
+    try {
+      await adminRequest('support-chat', { action: 'reply', uid, text });
+      textEl.value = ''; toast('Réponse envoyée au joueur.');
+      await openAdminThread(uid);
+    } catch (error) { toast(error.message || 'Réponse impossible.', 'error'); }
+    finally { setBusy(btn, false); }
+  });
+}
+
 // ---------------- Langue (répertoire lang/ : fr.js, en.js) ----------------
+bindPuzzleEvents(); bindMessageEvents(); bindAdminChatEvents();
 initI18n();
+try { applySettings(); } catch (error) { console.warn('Préférences initiales :', error); }
+initAuthScene3D();
 $$('[data-lang-choice]').forEach(button => button.addEventListener('click', () => setLang(button.dataset.langChoice)));
 onLangChange(code => {
   state.settings.lang = code;
