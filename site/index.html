@@ -47,13 +47,19 @@
   <link rel="stylesheet" href="premium.css" />
 </head>
 <body>
+  <aside class="app-install-notice" id="app-install-notice" aria-live="polite">
+    <span class="app-install-copy"><strong>ChessAnalyx est encore meilleur en application.</strong><small>Installe la même webapp sur ton appareil pour y accéder rapidement.</small></span>
+    <button class="button button-primary button-small" id="app-install-button" type="button">Installer ChessAnalyx</button>
+    <button class="app-install-dismiss" id="app-install-dismiss" type="button" aria-label="Fermer">×</button>
+  </aside>
+  <div id="coabonnement-ad-slot" class="coabonnement-ad-slot" aria-label="Publicité" hidden></div>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
   <!-- ===================== Écran de connexion ===================== -->
   <main id="auth-screen" class="auth-shell">
     <section class="auth-brand-panel">
       <div class="auth-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
-      <a class="brand brand-large" href="#"><img src="images/chessanalyx-mark.svg" alt="ChessAnalyx" /><span>chess<span class="brand-accent">analyx</span></span></a>
+      <a class="brand brand-large" href="#"><img src="images/chessanalyx-mark.svg" alt="ChessAnalyx" /><span>Chess<span class="brand-accent">Analyx</span></span></a>
       <div class="auth-promo">
         <div class="eyebrow"><span class="live-dot"></span> TON STUDIO D'ANALYSE ÉCHIQUÉEN</div>
         <h1>Chaque partie<br />a quelque chose<br /><em>à t'apprendre.</em></h1>
@@ -89,7 +95,7 @@
     <section class="auth-form-panel">
       <div class="auth-orbs" aria-hidden="true"><i></i><i></i></div>
       <div class="auth-form-wrap">
-        <div class="mobile-brand brand"><img src="images/chessanalyx-mark.svg" alt="" /><span>chess<span class="brand-accent">analyx</span></span></div>
+        <div class="mobile-brand brand"><img src="images/chessanalyx-mark.svg" alt="" /><span>Chess<span class="brand-accent">Analyx</span></span></div>
         <div class="auth-3d-badge" aria-hidden="true"><span class="auth-3d-cube"><img src="images/pieces/wn.svg" alt="" /></span></div>
         <div class="auth-heading"><div class="eyebrow">BIENVENUE SUR CHESSANALYX</div><h2 id="auth-title">Connecte-toi.</h2><p id="auth-subtitle">Retrouve toutes tes parties et continue ton entraînement.</p></div>
         <button id="google-login" class="google-button" type="button"><img src="images/google-mark.svg" alt="" /> Continuer avec Google</button>
@@ -102,10 +108,6 @@
         </form>
         <button id="forgot-password" class="text-button forgot-button" type="button">Mot de passe oublié ?</button>
         <p class="auth-switch"><span id="switch-copy">Tu n'as pas encore de compte ?</span> <button id="auth-switch" class="text-button" type="button">Créer un compte</button></p>
-        <div class="auth-piece-picker" id="auth-piece-picker">
-          <span class="auth-piece-label"><i class="fa-solid fa-chess-pawn"></i> Style des pièces</span>
-          <div class="auth-piece-options" id="auth-piece-options" role="radiogroup" aria-label="Style des pièces"></div>
-        </div>
         <div class="auth-trust"><span><i class="fa-solid fa-lock"></i> Paiement sécurisé Maketou</span><span><i class="fa-solid fa-gift"></i> 7 jours d'essai gratuit</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
         <p class="auth-legal">En continuant, tu acceptes les conditions d'utilisation et la politique de confidentialité de ChessAnalyx.</p>
       </div>
@@ -115,7 +117,7 @@
   <!-- ===================== Application ===================== -->
   <div id="app-shell" class="app-shell hidden">
     <aside class="sidebar" id="sidebar">
-      <a class="brand sidebar-brand" href="#dashboard"><img src="images/chessanalyx-mark.svg" alt="ChessAnalyx" /><span>chess<span class="brand-accent">analyx</span></span></a>
+      <a class="brand sidebar-brand" href="#dashboard"><img src="images/chessanalyx-mark.svg" alt="ChessAnalyx" /><span>Chess<span class="brand-accent">Analyx</span></span></a>
       <div class="workspace-label">ESPACE PERSONNEL</div>
       <nav class="main-nav" aria-label="Navigation principale">
         <button class="nav-item active" data-page="dashboard"><span class="nav-icon"><i class="fa-solid fa-table-cells-large"></i></span> Vue d'ensemble</button>
@@ -469,7 +471,6 @@
               <div class="setting-row"><div><strong>Orientation automatique</strong><span>Orienter automatiquement l'échiquier vers ton camp.</span></div><label class="switch"><input id="auto-orientation" type="checkbox" checked/><span class="switch-track"></span></label></div>
               <div class="setting-row"><div><strong>Afficher les coups légaux</strong><span>Afficher les points d'aide sur les cases autorisées lorsque tu sélectionnes une pièce.</span></div><label class="switch"><input id="show-legal-moves" type="checkbox" checked/><span class="switch-track"></span></label></div>
               <div class="setting-row"><div><strong>Langue</strong><span>Choisis la langue de l'interface et des e-mails.</span></div><div class="segmented-control" id="lang-switch"><button type="button" data-lang-choice="en">English</button><button type="button" data-lang-choice="fr">Français</button></div></div>
-              <div class="setting-row"><div><strong>Recevoir les actualités et offres ChessAnalyx</strong><span>Facultatif, désactivé par défaut. Tu peux te désinscrire à tout moment.</span></div><label class="switch"><input id="marketing-consent" type="checkbox"/><span class="switch-track"></span></label></div>
               <div class="setting-row"><div><strong>Où as-tu découvert ChessAnalyx ?</strong><span>Cette réponse nous aide à comprendre nos canaux d'acquisition.</span></div><select id="acquisition-source" class="settings-select"><option value="">Choisir…</option><option value="google">Google / moteur de recherche</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select></div>
               <button id="save-settings" class="button button-primary">Enregistrer les préférences</button>
             </section>

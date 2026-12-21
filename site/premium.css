@@ -1399,3 +1399,20 @@ body:not(.light-theme) .pz-stat-today.free { color: #a9e2ff; }
   .auth-trust { margin-top: 12px; }
   .auth-legal { margin-top: 10px; }
 }
+
+/* Installation : bandeau compact, stable et responsive. */
+.app-install-notice{position:relative;z-index:1000;display:flex;align-items:center;gap:14px;padding:10px clamp(14px,3vw,32px);background:linear-gradient(105deg,rgba(23,43,32,.98),rgba(15,28,23,.98));border-bottom:1px solid rgba(154,196,142,.2);color:#f4f7f1}
+.app-install-notice[hidden]{display:none!important}
+.app-install-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
+.app-install-copy strong{font-size:13px;letter-spacing:.01em}
+.app-install-copy small{font-size:11px;color:#b5c4b7}
+.app-install-dismiss{width:32px;height:32px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:22px;cursor:pointer}
+.pz-next-puzzle{width:100%;margin:14px 0 4px}
+@media(max-width:600px){.app-install-notice{gap:8px;padding:9px 12px}.app-install-copy strong{font-size:11px}.app-install-copy small{font-size:10px}.app-install-notice .button{white-space:nowrap;font-size:10px;padding:9px 10px}.app-install-dismiss{width:26px;flex:0 0 26px}}
+
+
+/* CoAbonnement ad placement — hidden automatically for active Premium accounts. */
+.coabonnement-ad-slot{position:relative;z-index:20;display:flex;justify-content:center;align-items:center;width:min(100% - 28px,1180px);min-height:0;margin:10px auto 14px;overflow:hidden;border-radius:12px}
+.coabonnement-ad-slot[hidden]{display:none!important}
+.coabonnement-ad-slot iframe,.coabonnement-ad-slot img,.coabonnement-ad-slot a{max-width:100%;height:auto}
+@media(max-width:640px){.coabonnement-ad-slot{width:calc(100% - 20px);margin:8px auto 10px;border-radius:9px}}

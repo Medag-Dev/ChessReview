@@ -42,12 +42,16 @@ async function lichessDaily(date) {
   const full = new Chess();
   full.loadPgn(g.pgn);
   const history = full.history({ verbose: true });
-  const setupMove = history[p.initialPly];
-  if (!setupMove) return null;
+  const initialPly = Number(p.initialPly);
+  if (!Number.isInteger(initialPly) || initialPly < 0 || initialPly > history.length) return null;
+  // Lichess initialPly désigne la position après ces demi-coups.
+  // Le coup de résolution est le premier élément de solution : ne pas jouer un coup de plus.
   const pre = new Chess();
-  for (let i = 0; i < p.initialPly; i++) pre.move(history[i].san);
+  for (let i = 0; i < initialPly; i++) {
+    if (!pre.move(history[i].san)) return null;
+  }
   return {
-    i: `li-${p.id}`, s: 'lichess', f: pre.fen(), u: setupMove.from + setupMove.to + (setupMove.promotion || ''),
+    i: `li-${p.id}`, s: 'lichess', f: pre.fen(), u: '',
     m: p.solution.join(' '), r: Number(p.rating) || 1500, t: (p.themes || []).join(' '), a: Date.now(), d: date,
     l: `https://lichess.org/training/${p.id}`, n: ''
   };

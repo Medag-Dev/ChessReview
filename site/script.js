@@ -61,7 +61,7 @@ const state = {
   user: null, profile: {}, pendingWelcome: false, currentGame: null, currentChess: null,
   verboseMoves: [], ply: 0, flipped: false, startFen: null, startColor: 'w', bookPly: 0,
   authMode: 'login', theme: 'dark',
-  settings: { boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f', pieceSet: 'staunton', autoOrientation: true, showLegalMoves: true, analysisDepth: 16, marketingConsent: false, acquisitionSource: '', lang: 'fr', onboardingCompleted: false },
+  settings: { boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f', pieceSet: 'staunton', autoOrientation: true, showLegalMoves: true, analysisDepth: 16, acquisitionSource: '', lang: 'fr', onboardingCompleted: false },
   pool: null, enginePromise: null, engineLabel: '', engineBusy: false, analysisRun: 0,
   analysis: [], series: [], accuracy: null, startEw: undefined,
   activeChessAccountKey: 'chesscom', buckets: {}, syncStatus: {}, deleteArmed: null, addingProfile: false,
@@ -359,7 +359,7 @@ function applyProfile(data) {
   state.settings = {
     boardStyle: 'wood-dark', lightSquare: '#ead7bd', darkSquare: '#68452f', pieceSet: normalizePieceSet(preferredPieceSet || DEFAULT_PIECE_SET),
     autoOrientation: true, showLegalMoves: true, analysisDepth: 16,
-    marketingConsent: false, acquisitionSource: '', onboardingCompleted: false, ...(data.settings || {})
+    acquisitionSource: '', onboardingCompleted: false, ...(data.settings || {})
   };
   // Les anciennes palettes libres sont remplacées par des styles cohérents.
   if (!['wood-dark', 'walnut', 'green', 'obsidian', 'classic'].includes(state.settings.boardStyle)) state.settings.boardStyle = 'wood-dark';
@@ -393,6 +393,7 @@ function resetSession() {
   state.branch = null; state.selectedSquare = null; state.legalTargets = [];
   state.activeChessAccountKey = 'chesscom';
   state.access = null; state.sessionReady = false; state.servicesBooted = false; hidePlans();
+  syncCoabonnementAds();
 }
 function newProfileData(user) {
   const baseAccounts = Object.fromEntries(ACCOUNT_KEYS.map(k => [k, null]));
@@ -403,6 +404,7 @@ let bootSeq = 0;
 onAuthStateChanged(auth, async (user) => {
   const seq = ++bootSeq;
   state.user = user;
+  syncCoabonnementAds();
   if (!user) { resetSession(); $('#auth-screen').classList.remove('hidden'); $('#app-shell').classList.add('hidden'); showDeviceProfilePicker(); return; }
   $('#auth-screen').classList.add('hidden'); $('#app-shell').classList.remove('hidden');
   try {
@@ -515,10 +517,35 @@ function computeAccess() {
   const created = Date.parse(auth.currentUser?.metadata?.creationTime || '') || state.profile?.createdAt || null;
   return resolveAccess({ createdAtMs: created, subscription: state.profile?.subscription || null });
 }
+
+// CoAbonnement Ads : affichage pour les visiteurs et offres non-Premium uniquement.
+// Le conteneur héberge le script afin que son retrait masque aussi les créations du réseau.
+function syncCoabonnementAds() {
+  const slot = $('#coabonnement-ad-slot');
+  if (!slot) return;
+  const premiumWithoutAds = !!(state.user && state.access?.active && state.access?.plan === 'premium');
+  const shouldShow = !premiumWithoutAds && (!state.user || !!state.access);
+  if (!shouldShow) {
+    slot.replaceChildren();
+    slot.hidden = true;
+    return;
+  }
+  slot.hidden = false;
+  if (!slot.querySelector('script[data-coabonnement="chessanalyx"]')) {
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = 'https://coabonnement.com/annonces/r.js';
+    script.dataset.site = 'p-chessanalyxcom';
+    script.dataset.hub = 'https://coabonnement.com';
+    script.dataset.coabonnement = 'chessanalyx';
+    slot.append(script);
+  }
+}
 function refreshAccess() {
   const before = state.access;
   state.access = computeAccess();
   const a = state.access;
+  syncCoabonnementAds();
   if (before?.active && !a.active) {
     // L'essai ou l'abonnement vient de se terminer : on met en pause synchronisation et analyse.
     clearInterval(state.livePollTimer); state.livePollTimer = null;
@@ -3342,14 +3369,11 @@ function applySettings() {
   const depthSelect = $('#analysis-depth');
   if (depthSelect) depthSelect.value = String(state.settings.analysisDepth || 14);
   if ($('#acquisition-source')) $('#acquisition-source').value = state.settings.acquisitionSource || '';
-  if ($('#marketing-consent')) $('#marketing-consent').checked = state.settings.marketingConsent === true;
   $$('#lang-switch [data-lang-choice]').forEach(b => b.classList.toggle('selected', b.dataset.langChoice === getLang()));
   $$('[data-theme]').forEach(b => b.classList.toggle('selected', b.dataset.theme === state.theme));
   $('#theme-toggle').innerHTML = state.theme === 'dark' ? '<i class="fa-regular fa-moon"></i>' : '<i class="fa-regular fa-sun"></i>';
   $('#theme-toggle').title = state.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre';
   applyScene3DSettings({ boardStyle: styleKey, pieceSet: state.settings.pieceSet });
-  syncAuthPromoPieces();
-  $$('[data-auth-piece]').forEach(b => { const on = b.dataset.authPiece === state.settings.pieceSet; b.classList.toggle('selected', on); b.setAttribute('aria-checked', String(on)); });
   if (state.currentChess) renderBoard();
 }
 // Écran de connexion : aperçu de l'échiquier et des pièces flottantes avec le jeu sélectionné.
@@ -3372,21 +3396,7 @@ function syncAuthPromoPieces() {
   const floatB = $('.promo-float-b img'); if (floatB) floatB.src = pieceSrc('b', 'n');
   const badge = $('.auth-3d-cube img'); if (badge) badge.src = pieceSrc('w', 'n');
 }
-function renderAuthPieceOptions() {
-  const root = $('#auth-piece-options'); if (!root) return;
-  root.innerHTML = PIECE_SETS_PUBLIC.map(key => {
-    const set = PIECE_SETS[key];
-    return `<button type="button" role="radio" aria-checked="false" class="auth-piece-opt" data-auth-piece="${key}" title="${escapeHTML(set.name)}"><img src="images/pieces/${set.folder}wk.svg" alt="" loading="lazy" draggable="false" /><span>${escapeHTML(set.name)}</span></button>`;
-  }).join('');
-  translateTree(root);
-}
-$('#auth-piece-options')?.addEventListener('click', event => {
-  const button = event.target.closest('[data-auth-piece]'); if (!button) return;
-  const set = button.dataset.authPiece; if (!PIECE_SETS[set]) return;
-  state.settings.pieceSet = set;
-  try { localStorage.setItem('cr:pieceSet', set); } catch {}
-  applySettings();
-});
+
 renderAuthPieceOptions();
 $$('[data-theme]').forEach(button => button.addEventListener('click', async () => {
   state.theme = button.dataset.theme; applySettings();
@@ -3399,7 +3409,6 @@ async function saveSettings(showToast = true) {
   state.settings.autoOrientation = $('#auto-orientation').checked;
   state.settings.showLegalMoves = $('#show-legal-moves') ? $('#show-legal-moves').checked : true;
   state.settings.acquisitionSource = $('#acquisition-source')?.value || '';
-  state.settings.marketingConsent = $('#marketing-consent')?.checked === true;
   state.settings.analysisDepth = 16;
   if (state.currentGame) {
     const username = (activeChessAccount()?.username || '').toLowerCase();
@@ -3456,7 +3465,7 @@ async function sendWelcomeNotification() {
   catch(error) { console.warn('E-mail de bienvenue différé :',error); }
 }
 
-/* Parcours d'accueil progressif : bienvenue → langue → apparence → découverte → consentement.
+/* Parcours d'accueil progressif : bienvenue → langue → apparence → découverte.
    Chaque étape tient sur un seul écran, même sur mobile, et les choix sont enregistrés à la fin. */
 function showPreferencesOnboarding() {
   if (!state.user || $('#preferences-onboarding')) return;
@@ -3480,7 +3489,7 @@ function showPreferencesOnboarding() {
         <div class="onboarding-art-foot"><span><i class="fa-solid fa-lock"></i> Essai gratuit 7 jours</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
       </div>
       <div class="onboarding-main">
-        <div class="onboarding-topline"><span id="onboard-step-label">Étape 1 sur 5</span><div class="onboarding-progress" id="onboard-progress" aria-hidden="true">${[0, 1, 2, 3, 4].map(i => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div></div>
+        <div class="onboarding-topline"><span id="onboard-step-label">Étape 1 sur 4</span><div class="onboarding-progress" id="onboard-progress" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div></div>
         <div class="onboarding-steps">
           <section class="onboarding-slide active" data-onboard-step="0">
             <span class="onboarding-icon"><i class="fa-solid fa-chess-knight"></i></span>
@@ -3512,12 +3521,6 @@ function showPreferencesOnboarding() {
             <label class="onboarding-select-label" for="onboard-source">Où as-tu découvert ChessAnalyx ?</label>
             <select id="onboard-source" class="settings-select onboarding-select"><option value="">Choisir…</option><option value="google">Google / moteur de recherche</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select>
           </section>
-          <section class="onboarding-slide" data-onboard-step="4">
-            <span class="onboarding-icon"><i class="fa-solid fa-envelope-open-text"></i></span>
-            <h3>Tout est prêt pour ta première analyse</h3>
-            <p class="onboarding-lead">Tes e-mails essentiels — sécurité, récupération du compte, paiement et abonnement — sont envoyés selon la langue de ton compte.</p>
-            <div class="onboarding-note"><i class="fa-solid fa-shield-halved"></i> Les offres commerciales restent désactivées tant que tu ne les actives pas dans tes préférences. Tu peux modifier ce choix à tout moment.</div>
-          </section>
         </div>
         <div class="onboarding-actions">
           <button type="button" class="button button-outline" id="onboard-back"><i class="fa-solid fa-arrow-left"></i> Retour</button>
@@ -3536,7 +3539,7 @@ function showPreferencesOnboarding() {
   let theme = state.theme === 'light' ? 'light' : 'dark';
   let boardStyle = BOARD_STYLES[state.settings.boardStyle] ? state.settings.boardStyle : 'wood-dark';
   let pieceSet = normalizePieceSet(state.settings.pieceSet);
-  const totalSteps = 5;
+  const totalSteps = 4;
 
   const paintPreview = () => {
     const preview = $('#onboard-board-preview', overlay); if (!preview) return;
@@ -3596,12 +3599,14 @@ function showPreferencesOnboarding() {
   overlay.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); step = totalSteps - 1; paint(); focusStep(); }
   });
+  overlay.addEventListener('change', event => {
+  });
+
   async function finish() {
     const button = $('#onboard-save', overlay);
     setBusy(button, true, 'Enregistrement…');
     state.settings.lang = lang;
     state.settings.acquisitionSource = $('#onboard-source', overlay)?.value || '';
-    // Les préférences marketing ne sont jamais activées pendant l'inscription.
     state.settings.onboardingCompleted = true;
     state.settings.pieceSet = pieceSet;
     try {
@@ -4104,7 +4109,10 @@ function puzzleDailies() {
   const official = dated.filter(p => p.k !== 'extra');
   const pool = official.length ? official : dated;
   const latest = pool.reduce((max, p) => p.d > max ? p.d : max, '');
-  return pool.filter(p => p.d === latest).sort((a, b) => (a.s === 'chesscom' ? 1 : 0) - (b.s === 'chesscom' ? 1 : 0) || (a.r - b.r));
+  const today = pool.filter(p => p.d === latest);
+  // Un seul défi quotidien est présenté : sélection stable, équilibrée et reproductible.
+  return today.sort((a, b) => Math.abs((a.r || 1500) - 1500) - Math.abs((b.r || 1500) - 1500)
+    || (a.s === 'lichess' ? -1 : 1) || String(a.i).localeCompare(String(b.i))).slice(0, 1);
 }
 function filteredPuzzles() {
   const f = puzzleState.filter, term = f.search.trim().toLowerCase();
@@ -4339,7 +4347,8 @@ function renderPuzzleModal() {
         ${history ? `<div class="pz-line"><span>Ligne jouée</span><div>${history}</div></div>` : ''}
         <div class="pz-tags">${labels.slice(0, 6).map(t => `<i>${escapeHTML(t)}</i>`).join('')}</div>
         ${p.d || p.l ? `<a class="pz-source-link" href="${escapeHTML(p.l || '#')}" target="_blank" rel="noopener noreferrer">${p.s === 'chesscom' ? 'Voir sur Chess.com' : 'Voir sur Lichess'} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : ''}
-        <div class="pz-tip"><i class="fa-solid fa-circle-info"></i> Le coup de mise en place de l'adversaire est déjà joué. Clique sur une pièce puis sur sa case d'arrivée.</div>
+        ${solved || revealed ? `<button type="button" class="button button-primary pz-next-puzzle" data-pz-next><i class="fa-solid fa-arrow-right"></i> Énigme suivante</button>` : ''}
+      <div class="pz-tip"><i class="fa-solid fa-circle-info"></i> Le coup de mise en place de l'adversaire est déjà joué. Clique sur une pièce puis sur sa case d'arrivée.</div>
       </div>
     </section>
   </div>`;
@@ -4446,6 +4455,16 @@ function bindPuzzleEvents() {
     if (event.target.id === 'puzzle-solver-overlay' || event.target.closest('[data-pz-close]')) { closePuzzleModal(); return; }
     if (!m) return;
     if (event.target.closest('[data-pz-reset]')) { openPuzzleModal(m.p.i); return; }
+    if (event.target.closest('[data-pz-next]')) {
+      const ordered = filteredPuzzles();
+      const currentIndex = ordered.findIndex(p => p.i === m.p.i);
+      const next = ordered.slice(currentIndex + 1).find(p => !puzzleState.solved.has(p.i))
+        || ordered.find(p => !puzzleState.solved.has(p.i) && p.i !== m.p.i)
+        || ordered.find(p => p.i !== m.p.i);
+      if (next) openPuzzleModal(next.i);
+      else { closePuzzleModal(); toast('Tu as terminé cette sélection. Élargis les filtres pour continuer.'); }
+      return;
+    }
     if (event.target.closest('[data-pz-hint]')) {
       if (m.auto || m.status !== 'playing') return;
       const expected = m.solution[m.step] || ''; const from = expected.slice(0, 2);
@@ -4672,3 +4691,28 @@ onLangChange(code => {
   state.settings.lang = code;
   if (state.user) { try { saveProfile({ settings: { lang: code } }); } catch {} renderAll(); renderPlanUI(); }
 });
+
+// Installation PWA : ChessAnalyx reste la même webapp, installable sur les appareils compatibles.
+let deferredInstallPrompt = null;
+const installNotice = $('#app-install-notice');
+const installButton = $('#app-install-button');
+const isIOSInstall = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.matchMedia('(display-mode: standalone)').matches;
+if (installNotice) installNotice.hidden = true;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault(); deferredInstallPrompt = event;
+  if (installNotice) installNotice.hidden = false;
+});
+window.addEventListener('appinstalled', () => { deferredInstallPrompt = null; if (installNotice) installNotice.hidden = true; toast('ChessAnalyx est installée sur ton appareil.'); });
+if (isIOSInstall && installNotice) installNotice.hidden = false;
+installButton?.addEventListener('click', async () => {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice?.outcome === 'accepted') { deferredInstallPrompt = null; installNotice.hidden = true; }
+  } else if (isIOSInstall) {
+    toast('Sur iPhone/iPad : touche Partager, puis « Sur l’écran d’accueil ».');
+  } else {
+    toast('Ouvre le menu de ton navigateur et choisis « Installer ChessAnalyx » ou « Ajouter à l’écran d’accueil ».');
+  }
+});
+$('#app-install-dismiss')?.addEventListener('click', () => { if (installNotice) installNotice.hidden = true; });

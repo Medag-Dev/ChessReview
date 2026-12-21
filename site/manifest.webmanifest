@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "ChessAnalyx — Analyseur Chess.com, Lichess & PGN to video",
+  "name": "ChessAnalyx",
   "short_name": "ChessAnalyx",
   "description": "Analyse tes parties Chess.com et Lichess, lis tous tes PGN et transforme chaque partie en vidéo MP4. Bilan complet, coups brillants, statistiques et énigmes quotidiennes.",
   "lang": "fr",
@@ -8,20 +8,81 @@
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
   "background_color": "#0b1711",
   "theme_color": "#0b1711",
-  "categories": ["games", "education", "productivity"],
+  "categories": [
+    "games",
+    "education",
+    "productivity"
+  ],
   "icons": [
-    { "src": "images/chessanalyx-mark-96.png", "sizes": "96x96", "type": "image/png", "purpose": "any" },
-    { "src": "images/chessanalyx-mark-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "images/chessanalyx-mark-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "images/chessanalyx-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "images/chessanalyx-mark-96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "images/chessanalyx-mark-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "images/chessanalyx-mark-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "images/chessanalyx-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Énigmes du jour", "short_name": "Énigmes", "url": "/#puzzles", "icons": [{ "src": "images/chessanalyx-mark-96.png", "sizes": "96x96", "type": "image/png" }] },
-    { "name": "Lecteur PGN", "short_name": "PGN", "url": "/#pgn", "icons": [{ "src": "images/chessanalyx-mark-96.png", "sizes": "96x96", "type": "image/png" }] },
-    { "name": "Mes parties", "short_name": "Parties", "url": "/#games", "icons": [{ "src": "images/chessanalyx-mark-96.png", "sizes": "96x96", "type": "image/png" }] }
+    {
+      "name": "Énigmes du jour",
+      "short_name": "Énigmes",
+      "url": "/#puzzles",
+      "icons": [
+        {
+          "src": "images/chessanalyx-mark-96.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Lecteur PGN",
+      "short_name": "PGN",
+      "url": "/#pgn",
+      "icons": [
+        {
+          "src": "images/chessanalyx-mark-96.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Mes parties",
+      "short_name": "Parties",
+      "url": "/#games",
+      "icons": [
+        {
+          "src": "images/chessanalyx-mark-96.png",
+          "sizes": "96x96",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }
