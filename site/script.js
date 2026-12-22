@@ -2731,7 +2731,8 @@ function appendBoardArrows(boardEl) {
 }
 
 function renderBoard() {
-  const boardEl = $('#chessboard'); if (!state.currentChess) return;
+  const liveBoard = $('#chessboard'); if (!state.currentChess) return;
+  const boardEl = liveBoard.cloneNode(false); // construit hors écran, puis seules les différences sont appliquées
   const chess = activePosition();
   const board = chess.board();
   const files = state.flipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -2804,6 +2805,7 @@ function renderBoard() {
     boardEl.append(badge);
   }
   appendBoardArrows(boardEl);
+  patchDom(liveBoard, boardEl);
 
   if (state.branch) {
     const m = state.branch.moves[state.branch.ply - 1];
@@ -3370,7 +3372,6 @@ function syncAuthPromoPieces() {
   const badge = $('.auth-3d-cube img'); if (badge) badge.src = pieceSrc('w', 'n');
 }
 
-renderAuthPieceOptions();
 $$('[data-theme]').forEach(button => button.addEventListener('click', async () => {
   state.theme = button.dataset.theme; applySettings();
   try { if (state.user) await saveProfile({ theme: state.theme }); }
@@ -3742,7 +3743,7 @@ function drawChessVideoFrame(ctx, chess, index, total, headers, boardStyle = 'gr
 
   const board = chess.board();
   const palette = { 'wood-dark':['#ead7bd','#68452f'], walnut:['#e4cba7','#533a2b'], green:['#eeeed2','#769656'], obsidian:['#aeb4bd','#343a40'], classic:['#f0d9b5','#b58863'] };
-  const squares = palette[boardStyle] || palette.green;
+  const squares = state.settings.lightSquare && state.settings.darkSquare ? [state.settings.lightSquare, state.settings.darkSquare] : (palette[boardStyle] || palette.green);
   ctx.save(); roundedRectPath(ctx, boardX, boardY, boardSize, boardSize, 10); ctx.clip();
   for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
     const x = boardX + c * cell, y = boardY + r * cell;
@@ -3825,7 +3826,7 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   const recorderChess = new Chess();
   if (headers.FEN) { try { recorderChess.load(headers.FEN); } catch { return toast('Position de départ PGN invalide.', 'error'); } }
   const stream = canvas.captureStream(30), chunks = [];
-  const mime = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+  const mime = ['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E01E','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
   if (!mime) { stream.getTracks().forEach(t => t.stop()); return toast('Format vidéo non pris en charge par ce navigateur.', 'error'); }
   let recorder;
   try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 5000000 }); }
@@ -3834,21 +3835,23 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   const stopped = new Promise((resolve, reject) => { recorder.onstop = resolve; recorder.onerror = () => reject(new Error('Enregistrement vidéo interrompu.')); });
   const username = (activeChessAccount()?.username || '').toLowerCase();
   const flipped = !!(state.settings.autoOrientation && username && String(game.black || '').toLowerCase() === username);
-  const frame = (i, move = null) => drawChessVideoFrame(ctx, recorderChess, i, moves.length, headers, state.settings.boardStyle, move, game.analysis?.[i-1] || null, flipped, pieceImages);
+  let lastShot = [0, null];
+  const hold = async ms => { const end = performance.now() + ms; do { frame(...lastShot); await sleepVideo(100); } while (performance.now() < end); };
+  const frame = (i, move = null) => (lastShot = [i, move]) && drawChessVideoFrame(ctx, recorderChess, i, moves.length, headers, state.settings.boardStyle, move, game.analysis?.[i-1] || null, flipped, pieceImages);
   // Durée lisible pour chaque demi-coup, adaptée aux parties longues sans rien tronquer : la partie est filmée de A à Z.
-  const waitMs = moves.length > 80 ? 950 : moves.length > 50 ? 1250 : 1650;
+  const waitMs = 1500; // même rythme pour chaque demi-coup, quelle que soit la longueur de la partie
   const introMs = 2000, outroMs = 2400;
   const oldLabel = triggerButton?.textContent;
   const setProgress = (i, phase = 'Enregistrement') => { if(triggerButton){triggerButton.disabled=true;triggerButton.textContent=`${phase} · ${i}/${moves.length}`;} };
   try {
-    recorder.start(500); frame(0); setProgress(0, 'Initialisation'); await sleepVideo(introMs);
+    recorder.start(500); frame(0); setProgress(0, 'Initialisation'); await hold(introMs);
     for (let i = 0; i < moves.length; i++) {
       const move = recorderChess.move(moves[i].san);
       if (!move) throw new Error(`Coup ${i+1} illisible pendant l’export.`);
-      frame(i+1, move); setProgress(i+1); await sleepVideo(waitMs);
+      frame(i+1, move); setProgress(i+1); await hold(waitMs);
     }
     // Plan final : on garde la dernière position (mat, abandon ou nulle) à l'écran avant l'arrêt.
-    await sleepVideo(outroMs); recorder.stop(); await stopped;
+    await hold(outroMs); recorder.stop(); await stopped;
   } catch (e) {
     if (recorder.state !== 'inactive') recorder.stop();
     stream.getTracks().forEach(t => t.stop());
@@ -3858,6 +3861,12 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   stream.getTracks().forEach(t => t.stop());
   const webm = new Blob(chunks, { type: mime });
   if (!webm.size) { if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';} return toast('La vidéo générée est vide.', 'error'); }
+  const videoName = `ChessAnalyx-${(headers.White||'Blanc').replace(/[^a-z0-9_-]/gi,'_')}-vs-${(headers.Black||'Noir').replace(/[^a-z0-9_-]/gi,'_')}.mp4`;
+  if (mime.startsWith('video/mp4')) { // MP4 enregistré directement par le navigateur : aucune conversion
+    presentVideoDownload(new Blob(chunks, { type: 'video/mp4' }), videoName, 'MP4');
+    if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';}
+    return toast('Vidéo MP4 prête.');
+  }
   toast('Animation terminée. Préparation du fichier MP4…');
   try {
     const { FFmpeg } = await import('https://esm.sh/@ffmpeg/ffmpeg@0.12.10');
@@ -4293,6 +4302,15 @@ function closePuzzleModal() {
   const root = $('#puzzle-modal-root'); if (root) root.innerHTML = '';
   document.body.classList.remove('puzzle-modal-open');
 }
+function patchDom(old, next) {
+  if (old.nodeType !== next.nodeType || old.nodeName !== next.nodeName) { old.replaceWith(next); return; }
+  if (old.nodeType !== 1) { if (old.nodeValue !== next.nodeValue) old.nodeValue = next.nodeValue; return; }
+  for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name);
+  for (const { name, value } of [...next.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  const before = [...old.childNodes], after = [...next.childNodes];
+  after.forEach((node, i) => before[i] ? patchDom(before[i], node) : old.appendChild(node));
+  before.slice(after.length).forEach(node => node.remove());
+}
 function renderPuzzleModal() {
   const root = $('#puzzle-modal-root'), m = puzzleState.modal; if (!root) return;
   if (!m) { root.innerHTML = ''; document.body.classList.remove('puzzle-modal-open'); return; }
@@ -4304,7 +4322,7 @@ function renderPuzzleModal() {
     let san = uci; try { const tmp = new Chess(m.solverColor === 'w' ? m.chess.fen() : m.chess.fen()); san = uci; } catch {}
     return `<span class="pz-move ${i % 2 === 0 ? 'mine' : 'opp'}">${escapeHTML(uciToSanAtStep(m, i))}</span>`;
   }).join('');
-  root.innerHTML = `<div class="puzzle-solver-overlay${solved ? ' is-solved' : ''}" id="puzzle-solver-overlay">
+  const html = `<div class="puzzle-solver-overlay${solved ? ' is-solved' : ''}" id="puzzle-solver-overlay">
     <section class="puzzle-modal" role="dialog" aria-modal="true" aria-labelledby="pz-title" tabindex="-1">
       <button type="button" class="puzzle-modal-close" data-pz-close aria-label="Fermer l'énigme"><i class="fa-solid fa-xmark"></i></button>
       <div class="puzzle-modal-board-col">
@@ -4325,6 +4343,10 @@ function renderPuzzleModal() {
       </div>
     </section>
   </div>`;
+  // Mise à jour ciblée : le plateau et les pièces inchangées restent en place (ni flash ni retour visuel).
+  const tpl = document.createElement('template'); tpl.innerHTML = html.trim();
+  if (root.firstElementChild && root.dataset.pz === String(m.token)) patchDom(root.firstElementChild, tpl.content.firstElementChild);
+  else { root.replaceChildren(tpl.content); root.dataset.pz = String(m.token); }
 }
 function uciToSanAtStep(m, index) {
   // Rejoue la ligne depuis la position de départ du solveur pour afficher des coups lisibles (Cxf7, O-O…).
@@ -4341,16 +4363,20 @@ function updatePuzzleStatusOnly(m) {
   status.className = 'pz-status bad';
   status.innerHTML = `<i class="fa-solid fa-circle-xmark"></i><span>${escapeHTML(m.message)}</span>`;
 }
-function puzzleWrong(m) {
+function puzzleWrong(m, attempt) {
   m.attempts++; m.wrong = (m.wrong || 0) + 1; m.selected = null; m.targets = []; m.hint = null; m.shake = false; m.auto = false;
   m.message = m.attempts >= 3 ? "Toujours pas : utilise l'indice ou observe les pièces non défendues et les cases de mat." : "Ce n'est pas le coup attendu. Vérifie les échecs, les captures et les menaces.";
   // Ne pas reconstruire le modal/échiquier pour une simple erreur : cela provoquait un flash et un saut visuel.
+  let bad = null; if (attempt) try { bad = m.chess.move(attempt); } catch {}
+  if (bad) { m.bad = true; m.prev = m.lastMove; m.lastMove = { from: bad.from, to: bad.to }; m.message = 'Ce n’est pas le coup attendu. Touche l’échiquier pour réessayer.'; renderPuzzleModal(); }
   updatePuzzleStatusOnly(m);
 }
 async function playPuzzleMove(from, to, promotion = '') {
   const m = puzzleState.modal; if (!m || m.auto || m.status !== 'playing') return;
   const uci = from + to + (promotion || '');
-  if (uci !== m.solution[m.step]) { puzzleWrong(m); return; }
+  let mates = false; try { const t = new Chess(m.chess.fen()); t.move({ from, to, promotion: promotion || undefined }); mates = t.isCheckmate(); } catch {}
+  if (uci !== m.solution[m.step] && !mates) { puzzleWrong(m, { from, to, promotion: promotion || undefined }); return; }
+  if (mates) m.step = m.solution.length - 1;
   let played; try { played = m.chess.move({ from, to, promotion: promotion || undefined }); } catch {}
   if (!played) { puzzleWrong(m); return; }
   m.lastMove = { from: played.from, to: played.to }; m.selected = null; m.targets = []; m.hint = null; m.promo = null; m.shake = false; m.attempts = 0; m.step++;
@@ -4377,6 +4403,7 @@ function markPuzzleSolved(m) {
 }
 function revealPuzzleSolution() {
   const m = puzzleState.modal; if (!m || m.auto) return;
+  if (m.bad) { m.chess.undo(); m.bad = false; m.lastMove = m.prev; }
   if (m.status === 'solved') return;
   m.auto = true; m.selected = null; m.targets = []; m.hint = null; m.promo = null; m.message = 'Solution en cours d’affichage…';
   renderPuzzleModal();
@@ -4431,7 +4458,7 @@ function bindPuzzleEvents() {
   const root = $('#puzzle-modal-root');
   root?.addEventListener('click', event => {
     const m = puzzleState.modal;
-    if (event.target.id === 'puzzle-solver-overlay' || event.target.closest('[data-pz-close]')) { closePuzzleModal(); return; }
+    if (event.target.closest('[data-pz-close]')) { closePuzzleModal(); return; }
     if (!m) return;
     if (event.target.closest('[data-pz-reset]')) { openPuzzleModal(m.p.i); return; }
     if (event.target.closest('[data-pz-next]')) {
@@ -4444,7 +4471,7 @@ function bindPuzzleEvents() {
       else { closePuzzleModal(); toast('Tu as terminé cette sélection. Élargis les filtres pour continuer.'); }
       return;
     }
-    if (event.target.closest('[data-pz-hint]')) {
+    if (event.target.closest('[data-pz-hint]') && !m.bad) {
       if (m.auto || m.status !== 'playing') return;
       const expected = m.solution[m.step] || ''; const from = expected.slice(0, 2);
       const piece = m.chess.get(from);
@@ -4456,6 +4483,7 @@ function bindPuzzleEvents() {
     const promoBtn = event.target.closest('[data-pz-promo]');
     if (promoBtn && m.promo) { const { from, to } = m.promo; m.promo = null; void playPuzzleMove(from, to, promoBtn.dataset.pzPromo); return; }
     const sq = event.target.closest('[data-pz-sq]')?.dataset.pzSq;
+    if (m.bad) { if (sq) { m.chess.undo(); m.bad = false; m.lastMove = m.prev; m.message = 'À toi de jouer.'; renderPuzzleModal(); } return; }
     if (!sq || m.auto || m.status !== 'playing') return;
     if (m.promo) { m.promo = null; renderPuzzleModal(); return; }
     if (m.selected && m.targets.some(t => t.to === sq)) {
@@ -4467,7 +4495,7 @@ function bindPuzzleEvents() {
     if (piece && piece.color === m.chess.turn()) {
       m.selected = sq; m.targets = m.chess.moves({ square: sq, verbose: true }); m.hint = null; m.shake = false;
       m.message = 'Choisis la case d’arrivée.'; renderPuzzleModal();
-    } else { m.selected = null; m.targets = []; renderPuzzleModal(); }
+    } else if (m.selected) { m.selected = null; m.targets = []; renderPuzzleModal(); }
   });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && puzzleState.modal) closePuzzleModal(); });
 }
@@ -4676,13 +4704,14 @@ let deferredInstallPrompt = null;
 const installNotice = $('#app-install-notice');
 const installButton = $('#app-install-button');
 const isIOSInstall = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.matchMedia('(display-mode: standalone)').matches;
-if (installNotice) installNotice.hidden = window.matchMedia('(display-mode: standalone)').matches;
+const installedFlag = v => { try { if (v === undefined) return localStorage.getItem('ca-installed') === '1'; v ? localStorage.setItem('ca-installed', '1') : localStorage.removeItem('ca-installed'); } catch {} return false; };
+if (installNotice) installNotice.hidden = window.matchMedia('(display-mode: standalone)').matches || installedFlag();
 window.addEventListener('beforeinstallprompt', event => {
-  event.preventDefault(); deferredInstallPrompt = event;
+  event.preventDefault(); deferredInstallPrompt = event; installedFlag(false); // proposée par le navigateur = pas installée
   if (installNotice) installNotice.hidden = false;
 });
-window.addEventListener('appinstalled', () => { deferredInstallPrompt = null; if (installNotice) installNotice.hidden = true; toast('ChessAnalyx est installée sur ton appareil.'); });
-if (isIOSInstall && installNotice) installNotice.hidden = false;
+window.addEventListener('appinstalled', () => { installedFlag(true); deferredInstallPrompt = null; if (installNotice) installNotice.hidden = true; toast('ChessAnalyx est installée sur ton appareil.'); });
+if (isIOSInstall && installNotice && !installedFlag()) installNotice.hidden = false;
 installButton?.addEventListener('click', async () => {
   if (deferredInstallPrompt) {
     deferredInstallPrompt.prompt();
@@ -4694,4 +4723,6 @@ installButton?.addEventListener('click', async () => {
     toast('Ouvre le menu de ton navigateur et choisis « Installer ChessAnalyx » ou « Ajouter à l’écran d’accueil ».');
   }
 });
-$('#app-install-dismiss')?.remove();
+if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) { installedFlag(true); if (installNotice) installNotice.hidden = true; }
+$('#app-install-dismiss')?.addEventListener('click', () => { installedFlag(true); if (installNotice) installNotice.hidden = true; });
+navigator.getInstalledRelatedApps?.().then(apps => { if (apps.length) { installedFlag(true); if (installNotice) installNotice.hidden = true; } }).catch(() => {});

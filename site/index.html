@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="Analyseur de parties Chess.com &amp; Lichess, lecteur PGN et convertisseur PGN to video." />
   <meta name="twitter:image" content="https://chessanalyx.com/images/og-image.png" />
   <meta name="twitter:image:alt" content="ChessAnalyx — Comprends chaque coup." />
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"ChessAnalyx","url":"https://chessanalyx.com/","applicationCategory":"GameApplication","operatingSystem":"Web, Android, iOS","browserRequirements":"Requires JavaScript and a modern browser","inLanguage":["fr","en"],"description":"Analyseur de parties d’échecs Chess.com et Lichess, lecteur PGN, bilan complet avec coups brillants et convertisseur de partie PGN en vidéo MP4.","offers":[{"@type":"Offer","name":"Essai gratuit 7 jours","price":"0","priceCurrency":"USD"},{"@type":"Offer","name":"Basic","price":"1.70","priceCurrency":"USD"},{"@type":"Offer","name":"Premium","price":"3.40","priceCurrency":"USD"}],"featureList":["Analyseur de parties Chess.com et Lichess","Lecteur PGN (PGN reader)","Convertisseur de partie d’échecs en vidéo MP4 (PGN to video)","Bilan de partie : précision, coups brillants, erreurs et gaffes","Statistiques complètes","Bibliothèque de puzzles d’échecs","Synchronisation automatique des parties"]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Comment analyser une partie Chess.com ou Lichess ?","acceptedAnswer":{"@type":"Answer","text":"Connecte ton pseudo Chess.com ou Lichess : ChessAnalyx importe ton historique, puis lance automatiquement le bilan de chaque partie avec précision, meilleur coup et classement de chaque coup."}},{"@type":"Question","name":"Comment convertir un PGN en vidéo ?","acceptedAnswer":{"@type":"Answer","text":"Colle ton PGN dans le lecteur PGN puis clique sur Créer ma vidéo MP4 : la partie est animée sur un échiquier aux pièces d’analyse et exportée en MP4 avec Premium."}},{"@type":"Question","name":"Qu’est-ce qu’un coup brillant aux échecs ?","acceptedAnswer":{"@type":"Answer","text":"Un coup brillant (!!) est un sacrifice calculé qui reste le meilleur choix et transforme la position en avantage décisif. ChessAnalyx détecte ces coups et affiche un aperçu de chaque position."}},{"@type":"Question","name":"ChessAnalyx est-il un lecteur PGN gratuit ?","acceptedAnswer":{"@type":"Answer","text":"Oui. Après l’essai gratuit de 7 jours, le lecteur PGN permet d’ouvrir, rejouer et analyser n’importe quel PGN directement dans le navigateur."}}]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"ChessAnalyx","url":"https://chessanalyx.com/","applicationCategory":"GameApplication","operatingSystem":"Web, Android, iOS","browserRequirements":"Requires JavaScript and a modern browser","inLanguage":["fr","en"],"description":"Analyseur de parties d’échecs Chess.com et Lichess, lecteur PGN, bilan complet avec coups brillants et convertisseur de partie PGN en vidéo MP4.","offers":[{"@type":"Offer","name":"Basic","price":"1.70","priceCurrency":"USD"},{"@type":"Offer","name":"Premium","price":"3.40","priceCurrency":"USD"}],"featureList":["Analyseur de parties Chess.com et Lichess","Lecteur PGN (PGN reader)","Convertisseur de partie d’échecs en vidéo MP4 (PGN to video)","Bilan de partie : précision, coups brillants, erreurs et gaffes","Statistiques complètes","Bibliothèque de puzzles d’échecs","Synchronisation automatique des parties"]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Comment analyser une partie Chess.com ou Lichess ?","acceptedAnswer":{"@type":"Answer","text":"Connecte ton pseudo Chess.com ou Lichess : ChessAnalyx importe ton historique, puis lance automatiquement le bilan de chaque partie avec précision, meilleur coup et classement de chaque coup."}},{"@type":"Question","name":"Comment convertir un PGN en vidéo ?","acceptedAnswer":{"@type":"Answer","text":"Colle ton PGN dans le lecteur PGN puis clique sur Créer ma vidéo MP4 : la partie est animée sur un échiquier aux pièces d’analyse et exportée en MP4 avec Premium."}},{"@type":"Question","name":"Qu’est-ce qu’un coup brillant aux échecs ?","acceptedAnswer":{"@type":"Answer","text":"Un coup brillant (!!) est un sacrifice calculé qui reste le meilleur choix et transforme la position en avantage décisif. ChessAnalyx détecte ces coups et affiche un aperçu de chaque position."}},{"@type":"Question","name":"ChessAnalyx est-il un lecteur PGN gratuit ?","acceptedAnswer":{"@type":"Answer","text":"Oui. Avec un abonnement Basic ou Premium, le lecteur PGN permet d’ouvrir, rejouer et analyser n’importe quel PGN directement dans le navigateur."}}]}]}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
@@ -50,6 +50,7 @@
   <aside class="app-install-notice" id="app-install-notice" aria-live="polite">
     <span class="app-install-copy"><strong>ChessAnalyx est encore meilleur en application.</strong><small>Installe la même webapp sur ton appareil pour y accéder rapidement.</small></span>
     <button class="button button-primary button-small" id="app-install-button" type="button">Installer ChessAnalyx</button>
+    <button class="app-install-dismiss" id="app-install-dismiss" type="button" aria-label="Fermer la bannière">×</button>
   </aside>
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
@@ -106,7 +107,7 @@
         </form>
         <button id="forgot-password" class="text-button forgot-button" type="button">Mot de passe oublié ?</button>
         <p class="auth-switch"><span id="switch-copy">Tu n'as pas encore de compte ?</span> <button id="auth-switch" class="text-button" type="button">Créer un compte</button></p>
-        <div class="auth-trust"><span><i class="fa-solid fa-lock"></i> Paiement sécurisé Maketou</span><span><i class="fa-solid fa-gift"></i> 7 jours d'essai gratuit</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
+        <div class="auth-trust"><span><i class="fa-solid fa-lock"></i> Paiement sécurisé Maketou</span><span><i class="fa-solid fa-crown"></i> Abonnements Basic et Premium</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
         <p class="auth-legal">En continuant, tu acceptes les conditions d'utilisation et la politique de confidentialité de ChessAnalyx.</p>
       </div>
     </section>
@@ -124,7 +125,6 @@
         <button class="nav-item" data-page="puzzles"><span class="nav-icon"><i class="fa-solid fa-puzzle-piece"></i></span> Énigmes <span class="nav-count nav-count-soft" id="puzzles-count">…</span></button>
         <button class="nav-item" data-page="pgn"><span class="nav-icon"><i class="fa-solid fa-file-lines"></i></span> Lecteur PGN</button>
         <button class="nav-item" data-page="stats"><span class="nav-icon"><i class="fa-solid fa-chart-line"></i></span> Statistiques</button>
-        <button class="nav-item" data-page="messages"><span class="nav-icon"><i class="fa-solid fa-comments"></i></span> Messages <span class="nav-count nav-count-soft" id="messages-nav-count"></span></button>
         <button class="nav-item hidden" id="admin-nav" data-page="admin"><span class="nav-icon"><i class="fa-solid fa-shield-halved"></i></span> Administration</button>
       </nav>
       <div class="sidebar-divider"></div>
@@ -203,7 +203,7 @@
               <div class="dashboard-quick-links">
                 <button type="button" class="quick-link-card" data-page="puzzles"><i class="fa-solid fa-puzzle-piece"></i><span><b>Énigme du jour</b><small>Progresse tactiquement</small></span></button>
                 <button type="button" class="quick-link-card" data-page="pgn"><i class="fa-solid fa-file-lines"></i><span><b>Lecteur PGN</b><small>Ouvre un PGN ou crée une vidéo</small></span></button>
-                <button type="button" class="quick-link-card" data-page="messages"><i class="fa-solid fa-comments"></i><span><b>Une question ?</b><small>Écris à l'équipe ChessAnalyx</small></span></button>
+                <button type="button" class="quick-link-card" data-open-chat><i class="fa-solid fa-comments"></i><span><b>Une question ?</b><small>Écris à l'équipe ChessAnalyx</small></span></button>
               </div>
             </section>
           </div>
@@ -479,7 +479,7 @@
             <section class="panel settings-panel">
               <div class="panel-heading"><div><h2>Mon Compte</h2><p>Informations de ton espace ChessAnalyx.</p></div></div>
               <div class="profile-row"><div class="avatar avatar-large" id="settings-avatar">C</div><div><strong id="settings-name">Mon compte</strong><span id="settings-email">—</span></div></div>
-              <div class="setting-row"><div><strong>Messagerie</strong><span>Une question ou un problème ? Écris à l'équipe depuis ton espace.</span></div><button class="button button-outline" type="button" data-page="messages"><i class="fa-solid fa-comments"></i> Ouvrir mes messages</button></div>
+              <div class="setting-row"><div><strong>Messagerie</strong><span>Une question ou un problème ? Écris à l'équipe depuis ton espace.</span></div><button class="button button-outline" type="button" data-open-chat><i class="fa-solid fa-comments"></i> Ouvrir mes messages</button></div>
               <div class="setting-row"><div><strong>Contact</strong><span>Une question ou un problème ?</span></div><a class="button button-outline" href="mailto:contact@chessanalyx.com">contact@chessanalyx.com</a></div><div class="setting-row"><div><strong>Déconnexion</strong><span>Fermer ta session sur cet appareil.</span></div><button id="settings-logout" class="button button-outline">Se déconnecter</button></div>
             </section>
           </div>
@@ -509,5 +509,7 @@
     </section>
   </div>
   <script type="module" src="script.js"></script>
+<script type="module" src="support-widget.js"></script>
+<script type="module" src="sounds.js"></script>
 </body>
 </html>

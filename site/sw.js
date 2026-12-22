@@ -1,5 +1,5 @@
 // ChessAnalyx Service Worker — veille, synchronisation en arrière-plan et secours hors-ligne.
-const CACHE = 'chessanalyx-shell-v4';
+const CACHE = 'chessanalyx-shell-v15';
 const SHELL = [
   './', './index.html', './style.css', './premium.css', './responsive.css', './plans.js', './scene3d.js', './manifest.webmanifest',
   './images/chessanalyx-mark.svg', './images/chessanalyx-mark-192.png', './images/chessanalyx-mark-512.png',
@@ -44,7 +44,8 @@ self.addEventListener('fetch', (event) => {
           if (res && res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); }
           return res;
         }).catch(() => cached || Response.error());
-        return cached || network;
+        // Code (JS/CSS) : réseau d'abord, pour ne jamais faire tourner une ancienne version après une mise à jour.
+        return /\.(?:css|js|mjs)$/i.test(url.pathname) ? network : (cached || network);
       })
     );
   }

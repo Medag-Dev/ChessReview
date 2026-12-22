@@ -84,5 +84,11 @@
         }
       ]
     }
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://chessanalyx.com/manifest.webmanifest"
+    }
   ]
 }

@@ -67,13 +67,7 @@ export function resolveAccess({ createdAtMs, subscription = null, now = Date.now
   if (paidPlan && statusOk && (expiresMs === null || expiresMs > now)) {
     return { plan: paidPlan, active: true, paid: true, maxProfiles: PLANS[paidPlan].maxProfiles, expiresAt: expiresMs, trialEndsAt: null, msLeft: expiresMs === null ? null : expiresMs - now };
   }
-  const start = toMs(createdAtMs);
-  const trialEndsAt = start === null ? null : start + TRIAL_DAYS * DAY_MS;
-  const end = trialEndsAt ?? now + TRIAL_DAYS * DAY_MS;
-  if (now < end) {
-    return { plan: 'trial', active: true, paid: false, maxProfiles: PLANS.trial.maxProfiles, expiresAt: null, trialEndsAt: end, msLeft: end - now };
-  }
-  return { plan: 'expired', active: false, paid: false, maxProfiles: 0, expiresAt: expiresMs, trialEndsAt: end, msLeft: 0 };
+  return { plan: 'expired', active: false, paid: false, maxProfiles: 0, expiresAt: expiresMs, trialEndsAt: null, msLeft: 0 };
 }
 
 export function formatTimeLeft(ms, lang = 'fr') {

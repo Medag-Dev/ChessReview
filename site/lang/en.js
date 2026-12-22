@@ -176,7 +176,7 @@ export default {
     "Fonctionnalités ChessAnalyx": "ChessAnalyx features",
     "Énigmes du jour": "Daily puzzles",
     "Paiement sécurisé Maketou": "Secure payment via Maketou",
-    "7 jours d'essai gratuit": "7-day free trial",
+    "Abonnements Basic et Premium": "7-day free trial",
     "Sans engagement": "No commitment",
     "Énigmes": "Puzzles",
     "Messages": "Messages",

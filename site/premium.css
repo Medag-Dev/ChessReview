@@ -862,7 +862,6 @@ body.light-theme .puzzle-modal { background: linear-gradient(160deg, #fff, #f4f8
 .pz-square.hint::before { background: radial-gradient(circle, rgba(95, 227, 196, .9) 0 30%, transparent 34%); }
 .pz-square.in-check::before { background: radial-gradient(circle, rgba(255, 86, 86, .95) 0 32%, rgba(255, 86, 86, .35) 52%, transparent 68%); }
 .pz-square > img { position: relative; z-index: 1; width: 88%; height: 88%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); transition: transform .12s var(--ca-ease); }
-.pz-square:hover > img { transform: scale(1.04); }
 .pz-dot { position: absolute; z-index: 2; width: 28%; height: 28%; border-radius: 50%; background: rgba(8, 22, 16, .34); pointer-events: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18); }
 .pz-ring { position: absolute; z-index: 2; inset: 5%; border-radius: 50%; border: 4px solid rgba(8, 22, 16, .34); pointer-events: none; }
 .pz-coord { position: absolute; z-index: 3; left: 5px; top: 3px; font: 800 10px 'DM Sans', sans-serif; color: rgba(255, 255, 255, .82); text-shadow: 0 1px 2px rgba(0, 0, 0, .7); pointer-events: none; }
@@ -1414,3 +1413,41 @@ body:not(.light-theme) .pz-stat-today.free { color: #a9e2ff; }
 .pz-board, .puzzle-modal-board-wrap { transform: none !important; }
 .pz-board.shake { animation: none !important; }
 .pz-square { contain: layout paint; }
+
+/* Puzzle : échiquier fixe, quelle que soit la longueur des messages */
+.puzzle-solver-overlay { align-items: flex-start !important; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.puzzle-modal { margin-block: 0 auto; }
+.puzzle-modal-board-col { align-self: start !important; }
+.puzzle-modal .pz-status { min-height: 4.5em; }
+.puzzle-modal-board-wrap .pz-board { aspect-ratio: 1; grid-template-rows: repeat(8, minmax(0, 1fr)); touch-action: manipulation; }
+.pz-square { min-width: 0; min-height: 0; transform: none !important; }
+
+/* Style « salle de tournoi » : vert feutre, ivoire et laiton */
+.puzzle-solver-overlay { background: rgba(6,18,13,.9); }
+.puzzle-modal { background: #10241b; color: #f3efe2; border: 1px solid #2e4a3b; border-radius: 14px; box-shadow: 0 30px 80px #000a; }
+.puzzle-modal h2 { font-family: Georgia, 'Times New Roman', serif; font-weight: 600; color: #f3efe2; }
+.puzzle-modal .pz-sub, .puzzle-modal .pz-tip, .puzzle-modal .pz-progress span { color: #b9c9bd; }
+.puzzle-modal .pz-board { --ml: #ebe6cf !important; --ms: #5b8a5f !important; border: 6px solid #0a1811; outline: 1px solid #c2a15a; border-radius: 4px; }
+.puzzle-modal .pz-status { background: #0a1811; color: #f3efe2; border: 0; border-left: 4px solid #c2a15a; border-radius: 6px; padding: 12px 14px; }
+.puzzle-modal .pz-status.ok { border-left-color: #7fcf8b; }
+.puzzle-modal .pz-status.bad { border-left-color: #e2705f; }
+.puzzle-modal .pz-actions .button { min-height: 46px; border-radius: 8px; border-color: #3b5c4a; color: #f3efe2; }
+.puzzle-modal .button-primary { background: #c2a15a; border-color: #c2a15a; color: #17130a; }
+.puzzle-modal .button:focus-visible, .pz-square:focus-visible { outline: 3px solid #e8c873; outline-offset: -3px; }
+.pz-square { -webkit-tap-highlight-color: transparent; }
+/* La croix ne doit jamais recouvrir une case */
+@media (max-width: 900px) { .puzzle-modal .puzzle-modal-board-col { padding-top: 52px !important; } .puzzle-modal-close { top: 8px !important; right: 8px !important; } }
+@media (max-width: 900px) { .puzzle-modal .pz-side-tag { top: -40px !important; pointer-events: none; } }
+
+/* Identité ChessAnalyx : feutre de tournoi et laiton, sur tout le site */
+:root, body { --bg:#0b1812; --panel:#10241b; --panel2:#163024; --border:#2b4a39; --text:#f3efe2; --muted:#a9bcb0; --accent:#d0ad62; --accent-strong:#e8c873; --accent-dark:#8d7036; }
+body.light-theme { --bg:#f4f5f0; --panel:#fff; --panel2:#edf0e9; --border:#d3dbd2; --text:#10241b; --muted:#55685c; --accent:#8d6d24; --accent-strong:#6f5519; --accent-dark:#5c4614; }
+body { background: var(--bg); color: var(--text); }
+h1, h2 { font-family: Georgia, 'Times New Roman', serif; letter-spacing: -.01em; }
+.button { border-radius: 8px; min-height: 42px; }
+.button-primary { background: linear-gradient(180deg,#e8c873,#c29d4e); border-color:#c29d4e; color:#17130a; box-shadow:none; }
+.page .panel, .page .card { border-radius: 10px; }
+.auth-brand-panel, .auth-form-panel { background: radial-gradient(120% 80% at 20% 0%, #1b4a33, #0b1812 70%) !important; }
+.auth-aurora { display: none !important; }
+.auth-form-wrap { background: #10241b !important; border-color: #2b4a39 !important; }
+.auth-brand-panel h1 *, .auth-brand-panel h1 em { color: #e8c873 !important; -webkit-text-fill-color: #e8c873; background: none; }
