@@ -512,10 +512,17 @@ function showProfilePicker() {
 
 // ---------------- Offres : essai gratuit (7 jours · 2 profils), Basic (10), Premium (20) ----------------
 function computeAccess() {
-  const created = Date.parse(auth.currentUser?.metadata?.creationTime || '') || state.profile?.createdAt || null;
+  const created = state.profile?.trialStartedAt || null; // l'essai démarre à la première utilisation, pas à la création du compte
   return resolveAccess({ createdAtMs: created, subscription: state.profile?.subscription || null });
 }
 function refreshAccess() {
+  const uid = state.user && auth.currentUser?.uid;
+  if (uid && state.sessionReady && !state.profile?.subscription && !state.profile?.trialStartedAt && state.trialStamped !== uid) {
+    state.trialStamped = uid;
+    setDoc(userRef(), { trialStartedAt: serverTimestamp() }, { merge: true })
+      .then(() => { state.profile = { ...state.profile, trialStartedAt: state.profile?.trialStartedAt || Date.now() }; })
+      .catch(error => console.warn('Démarrage de l’essai :', error));
+  }
   const before = state.access;
   state.access = computeAccess();
   const a = state.access;
@@ -532,7 +539,7 @@ function refreshAccess() {
   return a;
 }
 function requireAccess() { return !!refreshAccess().active; }
-function planLabel(plan) { return plan === 'trial' ? 'Essai gratuit' : plan === 'expired' ? 'Abonnement expiré' : PLANS[plan]?.label || plan; }
+function planLabel(plan) { return plan === 'trial' ? 'Essai gratuit' : plan === 'expired' ? (state.profile?.subscription?.plan ? 'Abonnement expiré' : 'Essai gratuit terminé') : PLANS[plan]?.label || plan; }
 function renderPlanUI() {
   const a = state.access; if (!a) return;
   const used = ACCOUNT_KEYS.filter(k => state.profile?.accounts?.[k]?.username).length;
@@ -541,7 +548,7 @@ function renderPlanUI() {
     pill.classList.toggle('hidden', !state.user);
     pill.dataset.plan = a.plan;
     pill.textContent = a.plan === 'trial' ? `Essai gratuit · ${formatTimeLeft(a.msLeft, getLang())} restants`
-      : a.active ? planLabel(a.plan) : 'Abonnement expiré';
+      : planLabel(a.plan);
   }
   const panel = $('#plan-panel-body');
   if (panel) {

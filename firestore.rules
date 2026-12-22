@@ -43,10 +43,10 @@ service cloud.firestore {
     function profileLimit() {
       let rawSub = resource.data.get('subscription', {});
       let sub = rawSub is map ? rawSub : {};
-      let createdAt = resource.data.get('createdAt', null);
+      let trial = resource.data.get('trialStartedAt', null);
       return activePaidSubscription()
         ? (sub.get('plan', '') == 'premium' ? 20 : 10)
-        : (createdAt is timestamp && request.time < createdAt + duration.value(7, 'd') ? 2 : 0);
+        : (trial == null || (trial is timestamp && request.time < trial + duration.value(7, 'd')) ? 2 : 0);
     }
 
     match /users/{userId} {
@@ -56,9 +56,13 @@ service cloud.firestore {
         && !('subscription' in request.resource.data)
         && (!('email' in request.resource.data) || request.resource.data.email == request.auth.token.email)
         && request.resource.data.get('createdAt', null) == request.time
+        && request.resource.data.get('trialStartedAt', request.time) == request.time
         && profileCount(request.resource.data.get('accounts', {})) <= 2;
       allow update: if isOwner(userId)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'createdAt', 'email'])
+        // La date de début d'essai s'écrit une seule fois, à l'heure du serveur.
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['trialStartedAt'])
+          || (!('trialStartedAt' in resource.data) && request.resource.data.trialStartedAt == request.time))
         && (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accounts'])
           || profileCount(request.resource.data.get('accounts', {})) <= profileLimit()

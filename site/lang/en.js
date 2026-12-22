@@ -119,7 +119,7 @@ export default {
     "Tous les emplacements de profil sont occupés. Retire un profil avant d'en ajouter un autre.": "All profile slots are used. Remove a profile before adding another one.",
     "Ton studio d'analyse commence ici.": "Your analysis studio starts here.",
     // ----- Plans -----
-    "Essai gratuit": "Free trial", "Basic": "Basic", "Premium": "Premium", "Abonnement expiré": "Subscription expired", "Ton essai gratuit est terminé": "Your free trial has ended",
+    "Essai gratuit": "Free trial", "Basic": "Basic", "Premium": "Premium", "Abonnement expiré": "Subscription expired", "Aucun abonnement": "No subscription", "Choisis un abonnement pour commencer": "Choose a plan to get started", "Abonnements Basic et Premium": "Basic and Premium plans", "Ton essai gratuit est terminé": "Your free trial has ended",
     "Choisis une offre pour continuer à utiliser ChessAnalyx. Tes profils et tes parties sont conservés.": "Choose a plan to keep using ChessAnalyx. Your profiles and games are kept safe.",
     "Choisis ton offre": "Choose your plan", "Choisir Basic": "Choose Basic", "Choisir Premium": "Choose Premium", "Passer à Premium": "Upgrade to Premium", "Voir les offres": "See plans",
     "J'ai déjà payé — actualiser": "I already paid — refresh", "Vérification…": "Checking…", "Offre actuelle": "Current plan", "Profils utilisés": "Profiles used", "Temps restant": "Time left",

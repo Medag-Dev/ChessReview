@@ -1,5 +1,5 @@
 // ChessAnalyx Service Worker — veille, synchronisation en arrière-plan et secours hors-ligne.
-const CACHE = 'chessanalyx-shell-v15';
+const CACHE = 'chessanalyx-shell-v17';
 const SHELL = [
   './', './index.html', './style.css', './premium.css', './responsive.css', './plans.js', './scene3d.js', './manifest.webmanifest',
   './images/chessanalyx-mark.svg', './images/chessanalyx-mark-192.png', './images/chessanalyx-mark-512.png',
