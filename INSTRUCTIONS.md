@@ -66,7 +66,7 @@ Le convertisseur rend l'échiquier localement, puis charge FFmpeg WebAssembly à
 - **Jeux de pièces** : 5 styles locaux (Classique, Tournoi, Staunton 3D par défaut, Néo, Néon) choisis à la connexion, à l'onboarding ou dans Paramètres ; le même style est utilisé dans la vidéo MP4. Aucune ressource CDN pour les pièces.
 - **Scène 3D** : Three.js est embarqué dans `site/vendor/three/` (aucune configuration) ; repli automatique en CSS 2.5D sans WebGL.
 - **Énigmes** : la fonction `puzzles-daily` alimente chaque jour la bibliothèque (Lichess + Chess.com) ; le site bascule sur un défi local quotidien si la fonction est indisponible. Les statistiques « Puzzle du jour · Lichess », « Problème du jour · Chess.com » et « Entraînement libre » sont suivies séparément sur l'appareil.
-- **E-mails** : aperçus statiques FR/EN dans `email-previews/` (générés depuis `netlify/lib/mailer.mjs`). Le consentement marketing explicite reste obligatoire pour toute promotion.
+- **E-mails** : aperçus statiques FR/EN dans `email-previews/` (générés depuis `netlify/lib/mailer.mjs`). Aucune commande de consentement n’est affichée dans les paramètres de cette version. Le statut interne d’autorisation et les désinscriptions restent toutefois appliqués côté serveur pour les campagnes promotionnelles ; les e-mails transactionnels essentiels ne dépendent pas de ce statut.
 - **Paiement** : page `/payment` restylée ; aucune variable supplémentaire n'est nécessaire par rapport à la section 2.
 
 ## Moteur d'analyse

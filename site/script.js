@@ -5,6 +5,7 @@ import { Chess } from 'https://esm.sh/chess.js@1.4.0';
 import { initI18n, t, getLang, getLocale, setLang, onLangChange, translateTree } from './lang/i18n.js';
 import { PLANS, PLAN_FEATURES, PLAN_PRICES, resolveAccess, formatTimeLeft } from './plans.js';
 import seedPuzzles from './data/puzzles-seed.js';
+import { initAuthScene3D, applyScene3DSettings } from './scene3d.js';
 let billingPeriod = 'monthly';
 
 // Configuration publique de l'application cloud ChessAnalyx.
@@ -3341,13 +3342,35 @@ function applySettings() {
   const depthSelect = $('#analysis-depth');
   if (depthSelect) depthSelect.value = String(state.settings.analysisDepth || 14);
   if ($('#acquisition-source')) $('#acquisition-source').value = state.settings.acquisitionSource || '';
-  if ($('#marketing-consent')) $('#marketing-consent').checked = state.settings.marketingConsent === true;
   $$('#lang-switch [data-lang-choice]').forEach(b => b.classList.toggle('selected', b.dataset.langChoice === getLang()));
   $$('[data-theme]').forEach(b => b.classList.toggle('selected', b.dataset.theme === state.theme));
   $('#theme-toggle').innerHTML = state.theme === 'dark' ? '<i class="fa-regular fa-moon"></i>' : '<i class="fa-regular fa-sun"></i>';
   $('#theme-toggle').title = state.theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre';
+  applyScene3DSettings({ boardStyle: styleKey, pieceSet: state.settings.pieceSet });
   if (state.currentChess) renderBoard();
 }
+// Écran de connexion : aperçu de l'échiquier et des pièces flottantes avec le jeu sélectionné.
+const AUTH_PROMO_FEN = 'r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 4 4';
+function authPromoBoardMarkup(fen) {
+  let board; try { board = new Chess(fen).board(); } catch { return ''; }
+  let html = '';
+  for (const row of board) for (const piece of row) {
+    html += piece ? `<span><img src="${pieceSrc(piece.color, piece.type)}" alt="" draggable="false" /></span>` : '<span></span>';
+  }
+  return html;
+}
+function syncAuthPromoPieces() {
+  const mini = $('#auth-mini-board');
+  if (mini && mini.dataset.fen !== AUTH_PROMO_FEN + state.settings.pieceSet) {
+    mini.innerHTML = authPromoBoardMarkup(AUTH_PROMO_FEN);
+    mini.dataset.fen = AUTH_PROMO_FEN + state.settings.pieceSet;
+  }
+  const floatA = $('.promo-float-a img'); if (floatA) floatA.src = pieceSrc('w', 'q');
+  const floatB = $('.promo-float-b img'); if (floatB) floatB.src = pieceSrc('b', 'n');
+  const badge = $('.auth-3d-cube img'); if (badge) badge.src = pieceSrc('w', 'n');
+}
+
+renderAuthPieceOptions();
 $$('[data-theme]').forEach(button => button.addEventListener('click', async () => {
   state.theme = button.dataset.theme; applySettings();
   try { if (state.user) await saveProfile({ theme: state.theme }); }
@@ -3359,7 +3382,6 @@ async function saveSettings(showToast = true) {
   state.settings.autoOrientation = $('#auto-orientation').checked;
   state.settings.showLegalMoves = $('#show-legal-moves') ? $('#show-legal-moves').checked : true;
   state.settings.acquisitionSource = $('#acquisition-source')?.value || '';
-  state.settings.marketingConsent = $('#marketing-consent')?.checked === true;
   state.settings.analysisDepth = 16;
   if (state.currentGame) {
     const username = (activeChessAccount()?.username || '').toLowerCase();
@@ -3471,7 +3493,6 @@ function showPreferencesOnboarding() {
             <p class="onboarding-lead">Facultatif — cette réponse nous aide simplement à améliorer nos contenus et à mieux t'accompagner.</p>
             <label class="onboarding-select-label" for="onboard-source">Où as-tu découvert ChessAnalyx ?</label>
             <select id="onboard-source" class="settings-select onboarding-select"><option value="">Choisir…</option><option value="google">Google / moteur de recherche</option><option value="youtube">YouTube</option><option value="tiktok">TikTok</option><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option><option value="friend">Ami / recommandation</option><option value="social">Réseaux sociaux</option><option value="other">Autre</option></select>
-            <label class="onboard-marketing-consent"><input id="onboard-marketing-consent" type="checkbox" ${state.settings.marketingConsent === true ? 'checked' : ''}/><span class="consent-box"><i class="fa-solid fa-check"></i></span><span><strong>Recevoir les promotions et nouveautés ChessAnalyx</strong><small>Facultatif. Tu peux retirer ton accord à tout moment. Les alertes de sécurité et de facturation ne dépendent pas de ce choix.</small></span></label>
           </section>
         </div>
         <div class="onboarding-actions">
@@ -3559,7 +3580,6 @@ function showPreferencesOnboarding() {
     setBusy(button, true, 'Enregistrement…');
     state.settings.lang = lang;
     state.settings.acquisitionSource = $('#onboard-source', overlay)?.value || '';
-    state.settings.marketingConsent = $('#onboard-marketing-consent', overlay)?.checked === true;
     state.settings.onboardingCompleted = true;
     state.settings.pieceSet = pieceSet;
     try {
@@ -3808,7 +3828,7 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   const mime = ['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type => MediaRecorder.isTypeSupported(type));
   if (!mime) { stream.getTracks().forEach(t => t.stop()); return toast('Format vidéo non pris en charge par ce navigateur.', 'error'); }
   let recorder;
-  try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 }); }
+  try { recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 5000000 }); }
   catch { stream.getTracks().forEach(t => t.stop()); return toast('Impossible de démarrer l’enregistrement vidéo.', 'error'); }
   recorder.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
   const stopped = new Promise((resolve, reject) => { recorder.onstop = resolve; recorder.onerror = () => reject(new Error('Enregistrement vidéo interrompu.')); });
@@ -3839,23 +3859,22 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
   const webm = new Blob(chunks, { type: mime });
   if (!webm.size) { if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';} return toast('La vidéo générée est vide.', 'error'); }
   toast('Animation terminée. Préparation du fichier MP4…');
-  let ffmpeg = null;
   try {
     const { FFmpeg } = await import('https://esm.sh/@ffmpeg/ffmpeg@0.12.10');
     const { toBlobURL } = await import('https://esm.sh/@ffmpeg/util@0.12.1');
-    ffmpeg = new FFmpeg();
+    const ffmpeg = new FFmpeg();
     ffmpeg.on('progress', ({ progress }) => { if(triggerButton) triggerButton.textContent=`Conversion MP4 · ${Math.round(progress*100)}%`; });
     const base = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
     await ffmpeg.load({ coreURL: await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript'), wasmURL: await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm') });
     await ffmpeg.writeFile('input.webm', new Uint8Array(await webm.arrayBuffer()));
-    const result = await ffmpeg.exec(['-i','input.webm','-an','-c:v','libx264','-preset','medium','-crf','18','-profile:v','high','-pix_fmt','yuv420p','-movflags','+faststart','output.mp4']);
+    const result = await ffmpeg.exec(['-i','input.webm','-an','-c:v','libx264','-preset','ultrafast','-crf','22','-pix_fmt','yuv420p','-movflags','+faststart','output.mp4']);
     if (result !== 0) throw new Error('Conversion MP4 impossible.');
     const bytes = await ffmpeg.readFile('output.mp4');
     const blob = new Blob([bytes], { type: 'video/mp4' });
     if (!blob.size) throw new Error('Le fichier MP4 est vide.');
     const filename = `ChessAnalyx-${(headers.White||'Blanc').replace(/[^a-z0-9_-]/gi,'_')}-vs-${(headers.Black||'Noir').replace(/[^a-z0-9_-]/gi,'_')}.mp4`;
     presentVideoDownload(blob, filename, 'MP4');
-    await ffmpeg.deleteFile('input.webm').catch(()=>{}); await ffmpeg.deleteFile('output.mp4').catch(()=>{});
+    await ffmpeg.deleteFile('input.webm').catch(()=>{}); await ffmpeg.deleteFile('output.mp4').catch(()=>{}); await ffmpeg.terminate();
     toast('Vidéo MP4 prête : ouvre l’aperçu puis appuie sur Télécharger.');
   } catch (err) {
     console.error('MP4 conversion:', err);
@@ -3863,7 +3882,6 @@ async function exportGameMp4(game, triggerButton = $('#pgn-video-export')) {
     presentVideoDownload(webm, 'ChessAnalyx-video-secours.webm', 'WebM');
     toast('La conversion MP4 a échoué sur ce navigateur. Une vidéo WebM de secours est prête.', 'error');
   } finally {
-    try { await ffmpeg?.terminate(); } catch {}
     if(triggerButton){triggerButton.disabled=false;triggerButton.textContent=oldLabel || 'Créer ma vidéo MP4';}
   }
 }
@@ -3940,27 +3958,16 @@ const PUZZLE_STATS_KEY = 'chessanalyx:puzzle-stats';
 const PUZZLE_LIVE_KEY = 'chessanalyx:puzzles-live';
 const loadSolvedPuzzles = () => { try { return new Set(JSON.parse(localStorage.getItem(PUZZLE_SOLVED_KEY) || '[]')); } catch { return new Set(); } };
 const saveSolvedPuzzles = set => { try { localStorage.setItem(PUZZLE_SOLVED_KEY, JSON.stringify([...set].slice(-3000))); } catch {} };
-// Statistiques : un seul défi quotidien commun aux sources, plus l’entraînement libre.
-const puzzleToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Statistiques distinctes : puzzle du jour Lichess, problème du jour Chess.com, entraînement libre.
+const puzzleToday = () => new Date().toISOString().slice(0, 10);
 const emptyDailySide = () => ({ played: 0, solved: 0, streak: 0, best: 0, lastDate: '', lastResult: '' });
-const emptyPuzzleStats = () => ({ daily: { challenge: emptyDailySide(), lichess: emptyDailySide(), chesscom: emptyDailySide() }, training: { played: 0, solved: 0, wrong: 0, history: [] } });
+const emptyPuzzleStats = () => ({ daily: { lichess: emptyDailySide(), chesscom: emptyDailySide() }, training: { played: 0, solved: 0, wrong: 0, history: [] } });
 function loadPuzzleStats() {
   const base = emptyPuzzleStats();
   try {
     const raw = JSON.parse(localStorage.getItem(PUZZLE_STATS_KEY) || 'null');
     if (!raw || typeof raw !== 'object') return base;
-    for (const side of ['challenge', 'lichess', 'chesscom']) Object.assign(base.daily[side], raw.daily?.[side] || {});
-    if (!raw.daily?.challenge) {
-      const legacy = [base.daily.lichess, base.daily.chesscom];
-      const latest = legacy.filter(x => x.lastDate).sort((a, b) => String(b.lastDate).localeCompare(String(a.lastDate)))[0];
-      base.daily.challenge = {
-        played: legacy.reduce((n, x) => n + (Number(x.played) || 0), 0),
-        solved: legacy.reduce((n, x) => n + (Number(x.solved) || 0), 0),
-        streak: latest?.streak || 0,
-        best: Math.max(0, ...legacy.map(x => Number(x.best) || 0)),
-        lastDate: latest?.lastDate || '', lastResult: latest?.lastResult || ''
-      };
-    }
+    for (const side of ['lichess', 'chesscom']) Object.assign(base.daily[side], raw.daily?.[side] || {});
     const tr = raw.training || {};
     base.training = { played: Number(tr.played) || 0, solved: Number(tr.solved) || 0, wrong: Number(tr.wrong) || 0, history: Array.isArray(tr.history) ? tr.history.slice(0, 80) : [] };
   } catch {}
@@ -3994,18 +4001,25 @@ function mergePuzzleList(list) {
   for (const p of list) if (p?.i) byId.set(p.i, { ...(byId.get(p.i) || {}), ...p });
   puzzleState.all = [...byId.values()];
 }
-// Renouvellement quotidien hors-ligne : un seul défi de secours, choisi de façon stable pour la date.
+// Renouvellement quotidien garanti même hors-ligne : un défi local par source est dérivé de la date du jour.
 function ensureLocalDailies() {
   const today = puzzleToday();
   puzzleState.all = puzzleState.all.filter(p => !String(p.i).startsWith('local-'));
-  const officialToday = puzzleState.all.filter(p => p.d === today && p.k !== 'extra');
-  if (officialToday.length) return;
-  const candidates = puzzleState.all.filter(p => p.s && p.f && p.m && p.d !== today);
-  if (!candidates.length) return;
-  const fresh = candidates.filter(p => !p.d);
-  const pool = fresh.length ? fresh : candidates;
-  const pick = [...pool].sort((a, b) => Math.abs((a.r || 1500) - 1500) - Math.abs((b.r || 1500) - 1500) || String(a.i).localeCompare(String(b.i)))[puzzleHash(today) % pool.length];
-  puzzleState.all.push({ ...pick, i: `local-${today}`, d: today, k: 'daily', a: Date.now(), n: pick.n || 'Défi du jour · ChessAnalyx' });
+  const covered = new Set(puzzleState.all.filter(p => p.d === today && p.k !== 'extra').map(p => p.s));
+  for (const source of ['lichess', 'chesscom']) {
+    if (covered.has(source)) continue;
+    // On privilégie les énigmes jamais publiées ; s'il n'y en a plus (ex. Chess.com hors ligne),
+    // on fait tourner les énigmes déjà connues pour garantir un défi quotidien par source.
+    const known = puzzleState.all.filter(p => p.s === source && p.d !== today);
+    const pool = known.filter(p => !p.d);
+    const candidates = pool.length ? pool : known;
+    if (!candidates.length) continue;
+    const pick = candidates[puzzleHash(`${today}:${source}`) % candidates.length];
+    puzzleState.all.push({
+      ...pick, i: `local-${source}-${today}`, d: today, a: Date.now(),
+      n: pick.n || (source === 'lichess' ? 'Puzzle du jour · Lichess' : 'Problème du jour · Chess.com')
+    });
+  }
 }
 function loadLivePuzzleCache() {
   try {
@@ -4042,9 +4056,8 @@ async function initPuzzlesPage() {
 async function refreshLivePuzzles() {
   if (puzzleState.liveLoading || !navigator.onLine) return;
   puzzleState.liveLoading = true;
-  let timer = null;
   try {
-    const ctrl = new AbortController(); timer = setTimeout(() => ctrl.abort(), 5500);
+    const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 5500);
     const day = puzzleToday();
     const res = await fetch(`/.netlify/functions/puzzles-daily?d=${day}`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
     clearTimeout(timer);
@@ -4061,7 +4074,7 @@ async function refreshLivePuzzles() {
     ensureLocalDailies();
     if (state.currentPage === 'puzzles') { renderPuzzleShell(); if (puzzleState.modal) renderPuzzleModal(); }
   } catch {}
-  finally { if (timer) clearTimeout(timer); puzzleState.liveLoading = false; }
+  finally { puzzleState.liveLoading = false; }
 }
 function puzzleDailies() {
   const dated = puzzleState.all.filter(p => p.d);
@@ -4072,7 +4085,7 @@ function puzzleDailies() {
   const today = pool.filter(p => p.d === latest);
   // Un seul défi quotidien est présenté : sélection stable, équilibrée et reproductible.
   return today.sort((a, b) => Math.abs((a.r || 1500) - 1500) - Math.abs((b.r || 1500) - 1500)
-    || (a.s === b.s ? 0 : a.s === 'lichess' ? -1 : 1) || String(a.i).localeCompare(String(b.i))).slice(0, 1);
+    || (a.s === 'lichess' ? -1 : 1) || String(a.i).localeCompare(String(b.i))).slice(0, 1);
 }
 function filteredPuzzles() {
   const f = puzzleState.filter, term = f.search.trim().toLowerCase();
@@ -4116,15 +4129,14 @@ function renderPuzzleShell() {
   if (minL) minL.textContent = puzzleState.filter.min; if (maxL) maxL.textContent = puzzleState.filter.max;
   renderPuzzleDaily(); renderPuzzleUserStats(); renderPuzzleList();
 }
-// Statistiques du défi quotidien unique et de l’entraînement libre.
+// Statistiques officielles distinctes pour chaque rendez-vous quotidien et pour l'entraînement libre.
 function recordPuzzleResult(m, solved) {
   if (!m || m.recorded) return;
   m.recorded = true;
   const stats = puzzleState.stats, p = m.p, today = puzzleToday();
-  const officialDaily = puzzleDailies()[0];
-  if (officialDaily?.i === p.i) {
-    const side = stats.daily.challenge || (stats.daily.challenge = emptyDailySide());
-    // Un seul résultat officiel par jour, quelle que soit la source choisie.
+  if (p.d) {
+    const side = stats.daily[p.s] || (stats.daily[p.s] = emptyDailySide());
+    // Un seul résultat officiel par jour et par source : rejouer ou afficher la solution ensuite ne modifie plus la statistique.
     if (side.lastDate === today) return;
     side.played += 1; if (solved) side.solved += 1;
     if (solved) { side.streak = side.lastDate === shiftDay(today, -1) && side.lastResult === 'solved' ? (side.streak || 0) + 1 : 1; side.lastResult = 'solved'; }
@@ -4139,8 +4151,8 @@ function recordPuzzleResult(m, solved) {
   savePuzzleStats();
   renderPuzzleUserStats();
 }
-function puzzleDailyStats() {
-  const side = puzzleState.stats.daily.challenge || emptyDailySide();
+function puzzleSideStats(source) {
+  const side = puzzleState.stats.daily[source] || emptyDailySide();
   const today = puzzleToday();
   const doneToday = side.lastDate === today;
   return {
@@ -4152,8 +4164,7 @@ function puzzleDailyStats() {
 }
 function renderPuzzleUserStats() {
   const root = $('#puzzle-user-stats'); if (!root) return;
-  const daily = puzzleDailyStats(), dailyPuzzle = puzzleDailies()[0], tr = puzzleState.stats.training;
-  const dailySource = dailyPuzzle ? puzzleSourceLabel(dailyPuzzle) : 'ChessAnalyx';
+  const li = puzzleSideStats('lichess'), cc = puzzleSideStats('chesscom'), tr = puzzleState.stats.training;
   const trRate = tr.played ? Math.round(tr.solved / tr.played * 100) : 0;
   // 7 derniers jours d'entraînement libre (pastilles).
   const dayMap = new Map(); for (const h of tr.history || []) { const cur = dayMap.get(h.d) || { ok: 0, ko: 0 }; if (h.ok) cur.ok++; else cur.ko++; dayMap.set(h.d, cur); }
@@ -4166,7 +4177,7 @@ function renderPuzzleUserStats() {
   const sideCard = (kind, source, title, icon, s) => {
     const badge = s.today === 'solved' ? '<span class="pz-stat-today ok"><i class="fa-solid fa-circle-check"></i> Résolu aujourd\'hui</span>' : s.today === 'failed' ? '<span class="pz-stat-today ko"><i class="fa-solid fa-circle-xmark"></i> Manqué aujourd\'hui</span>' : '<span class="pz-stat-today todo"><i class="fa-regular fa-clock"></i> À résoudre aujourd\'hui</span>';
     return `<article class="puzzle-stat-card ${kind}">
-      <div class="pz-stat-head"><span class="pz-stat-icon"><i class="fa-solid ${icon}"></i></span><div><strong>${escapeHTML(title)}</strong><small>${source === 'daily' ? `${escapeHTML(dailySource)} · renouvelé chaque jour` : source === 'lichess' ? 'Lichess · renouvelé chaque jour' : 'Chess.com · renouvelé chaque jour'}</small></div>${badge}</div>
+      <div class="pz-stat-head"><span class="pz-stat-icon"><i class="fa-solid ${icon}"></i></span><div><strong>${escapeHTML(title)}</strong><small>${source === 'lichess' ? 'Lichess · renouvelé chaque jour' : 'Chess.com · renouvelé chaque jour'}</small></div>${badge}</div>
       <div class="pz-stat-grid">
         <div><b>${formatNumber(s.streak)}</b><span>Série en cours</span></div>
         <div><b>${formatNumber(s.best)}</b><span>Meilleure série</span></div>
@@ -4175,9 +4186,10 @@ function renderPuzzleUserStats() {
       </div>
     </article>`;
   };
-  root.innerHTML = `<div class="puzzle-user-stats-head"><div><span class="eyebrow">TES STATISTIQUES D'ÉNIGMES</span><h2>Tes performances sur ton défi quotidien et tes entraînements libres.</h2></div><span class="pz-stats-saved"><i class="fa-solid fa-cloud-arrow-up"></i> Enregistrées sur cet appareil</span></div>
+  root.innerHTML = `<div class="puzzle-user-stats-head"><div><span class="eyebrow">TES STATISTIQUES D'ÉNIGMES</span><h2>Tes performances, séparément pour chaque défi.</h2></div><span class="pz-stats-saved"><i class="fa-solid fa-cloud-arrow-up"></i> Enregistrées sur cet appareil</span></div>
     <div class="puzzle-stat-cards">
-      ${sideCard('daily', 'daily', 'Défi du jour', 'fa-star', daily)}
+      ${sideCard('lichess', 'lichess', 'Puzzle du jour · Lichess', 'fa-puzzle-piece', li)}
+      ${sideCard('chesscom', 'chesscom', 'Problème du jour · Chess.com', 'fa-chess-board', cc)}
       <article class="puzzle-stat-card training">
         <div class="pz-stat-head"><span class="pz-stat-icon"><i class="fa-solid fa-dumbbell"></i></span><div><strong>Entraînement libre</strong><small>Bibliothèque complète · hors défis du jour</small></div><span class="pz-stat-today free"><i class="fa-solid fa-infinity"></i> Illimité</span></div>
         <div class="pz-stat-grid">
@@ -4323,11 +4335,17 @@ function uciToSanAtStep(m, index) {
   } catch {}
   return m.solution[index] || '';
 }
+function updatePuzzleStatusOnly(m) {
+  const status = $('#puzzle-solver-overlay .pz-status');
+  if (!status) return;
+  status.className = 'pz-status bad';
+  status.innerHTML = `<i class="fa-solid fa-circle-xmark"></i><span>${escapeHTML(m.message)}</span>`;
+}
 function puzzleWrong(m) {
-  m.attempts++; m.wrong = (m.wrong || 0) + 1; m.selected = null; m.targets = []; m.hint = null; m.shake = true; m.auto = false;
+  m.attempts++; m.wrong = (m.wrong || 0) + 1; m.selected = null; m.targets = []; m.hint = null; m.shake = false; m.auto = false;
   m.message = m.attempts >= 3 ? "Toujours pas : utilise l'indice ou observe les pièces non défendues et les cases de mat." : "Ce n'est pas le coup attendu. Vérifie les échecs, les captures et les menaces.";
-  renderPuzzleModal();
-  const token = m.token; setTimeout(() => { if (puzzleState.modal === m && m.token === token) { m.shake = false; } }, 500);
+  // Ne pas reconstruire le modal/échiquier pour une simple erreur : cela provoquait un flash et un saut visuel.
+  updatePuzzleStatusOnly(m);
 }
 async function playPuzzleMove(from, to, promotion = '') {
   const m = puzzleState.modal; if (!m || m.auto || m.status !== 'playing') return;
@@ -4418,14 +4436,12 @@ function bindPuzzleEvents() {
     if (event.target.closest('[data-pz-reset]')) { openPuzzleModal(m.p.i); return; }
     if (event.target.closest('[data-pz-next]')) {
       const ordered = filteredPuzzles();
-      const pool = ordered.length ? ordered : puzzleState.all;
-      const currentIndex = pool.findIndex(p => p.i === m.p.i);
-      const afterCurrent = currentIndex >= 0 ? [...pool.slice(currentIndex + 1), ...pool.slice(0, currentIndex)] : pool;
-      const next = afterCurrent.find(p => !puzzleState.solved.has(p.i))
-        || afterCurrent.find(p => p.i !== m.p.i)
-        || pool[0];
+      const currentIndex = ordered.findIndex(p => p.i === m.p.i);
+      const next = ordered.slice(currentIndex + 1).find(p => !puzzleState.solved.has(p.i))
+        || ordered.find(p => !puzzleState.solved.has(p.i) && p.i !== m.p.i)
+        || ordered.find(p => p.i !== m.p.i);
       if (next) openPuzzleModal(next.i);
-      else toast('Ajoute des énigmes à ta bibliothèque pour continuer.', 'error');
+      else { closePuzzleModal(); toast('Tu as terminé cette sélection. Élargis les filtres pour continuer.'); }
       return;
     }
     if (event.target.closest('[data-pz-hint]')) {
@@ -4648,6 +4664,7 @@ function bindAdminChatEvents() {
 bindPuzzleEvents(); bindMessageEvents(); bindAdminChatEvents();
 initI18n();
 try { applySettings(); } catch (error) { console.warn('Préférences initiales :', error); }
+initAuthScene3D();
 $$('[data-lang-choice]').forEach(button => button.addEventListener('click', () => setLang(button.dataset.langChoice)));
 onLangChange(code => {
   state.settings.lang = code;
@@ -4659,7 +4676,7 @@ let deferredInstallPrompt = null;
 const installNotice = $('#app-install-notice');
 const installButton = $('#app-install-button');
 const isIOSInstall = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.matchMedia('(display-mode: standalone)').matches;
-if (installNotice) installNotice.hidden = true;
+if (installNotice) installNotice.hidden = window.matchMedia('(display-mode: standalone)').matches;
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault(); deferredInstallPrompt = event;
   if (installNotice) installNotice.hidden = false;
@@ -4670,11 +4687,11 @@ installButton?.addEventListener('click', async () => {
   if (deferredInstallPrompt) {
     deferredInstallPrompt.prompt();
     const choice = await deferredInstallPrompt.userChoice;
-    if (choice?.outcome === 'accepted') { deferredInstallPrompt = null; installNotice.hidden = true; }
+    if (choice?.outcome === 'accepted') { deferredInstallPrompt = null; /* appinstalled confirme l'installation réelle */ }
   } else if (isIOSInstall) {
     toast('Sur iPhone/iPad : touche Partager, puis « Sur l’écran d’accueil ».');
   } else {
     toast('Ouvre le menu de ton navigateur et choisis « Installer ChessAnalyx » ou « Ajouter à l’écran d’accueil ».');
   }
 });
-$('#app-install-dismiss')?.addEventListener('click', () => { if (installNotice) installNotice.hidden = true; });
+$('#app-install-dismiss')?.remove();
