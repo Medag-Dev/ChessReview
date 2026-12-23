@@ -39,7 +39,7 @@ test('solved puzzle ids are deduplicated, validated and capped', () => {
   assert.equal(mergeSolvedPuzzleIds(Array.from({ length: 5100 }, (_, i) => `p${i}`)).length, 5000);
 });
 
-test('new accounts have no free or trial access; paid plans unlock their limits', () => {
+test('accounts without creation date have no access; paid plans unlock their limits', () => {
   assert.equal(resolveAccess({ now: 1000 }).active, false);
   assert.equal(resolveAccess({ now: 1000 }).maxProfiles, 0);
   assert.equal(resolveAccess({ subscription: { plan: 'basic', status: 'active' }, now: 1000 }).maxProfiles, 10);

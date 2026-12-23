@@ -3,7 +3,7 @@
 // Les joueurs écrivent et lisent leur propre fil via Firestore (règles supportThreads/{uid}) ; seules les
 // réponses admin passent par cette fonction, qui vérifie le jeton et l'adresse administrateur côté serveur.
 import { FieldValue } from 'firebase-admin/firestore';
-import { json, bearerToken, originAllowed, isAdminEmail } from '../lib/http.mjs';
+import { json, bearerToken, originAllowed, isAdminUser } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 
 const iso = v => { try { const ms = v?.toMillis ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(v)); return Number.isFinite(ms) ? new Date(ms).toISOString() : null; } catch { return null; } };
@@ -29,7 +29,7 @@ export default async (req) => {
     const token = bearerToken(req);
     if (!token) return json(401, { error: 'Connexion requise.' });
     let decoded; try { decoded = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée.' }); }
-    if (!isAdminEmail(decoded.email, env)) return json(403, { error: 'Accès administrateur refusé.' });
+    if (!isAdminUser(decoded, env)) return json(403, { error: 'Accès administrateur refusé.' });
 
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || '');

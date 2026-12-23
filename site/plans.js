@@ -1,5 +1,10 @@
-// ChessAnalyx — offres payantes uniquement (aucun essai ni niveau gratuit).
+// ChessAnalyx — essai gratuit de 7 jours (accès Premium), puis offres payantes.
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Essai gratuit, compté à partir de users/{uid}.createdAt (horodatage serveur, non modifiable).
+// Si la durée change, change aussi « duration.value(7, 'd') » dans firestore.rules.
+export const TRIAL_DAYS = 7;
+export const TRIAL_PLAN = 'premium';
 
 export const PLANS = {
   basic:   { id: 'basic',   label: 'Basic',   maxProfiles: 10 },
@@ -50,14 +55,20 @@ const toMs = value => {
   return Number.isNaN(parsed) ? null : parsed;
 };
 
-export function resolveAccess({ subscription = null, now = Date.now() }) {
+export function resolveAccess({ subscription = null, createdAt = null, now = Date.now() }) {
   const paidPlan = PLANS[subscription?.plan] ? subscription.plan : null;
   const expiresMs = toMs(subscription?.expiresAt);
   const statusOk = !subscription?.status || subscription.status === 'active';
   if (paidPlan && statusOk && (expiresMs === null || expiresMs > now)) {
     return { plan: paidPlan, active: true, paid: true, maxProfiles: PLANS[paidPlan].maxProfiles, expiresAt: expiresMs, trialEndsAt: null, msLeft: expiresMs === null ? null : expiresMs - now };
   }
-  return { plan: 'expired', active: false, paid: false, maxProfiles: 0, expiresAt: expiresMs, trialEndsAt: null, msLeft: 0 };
+  const createdMs = toMs(createdAt);
+  const trialEndsAt = createdMs === null ? null : createdMs + TRIAL_DAYS * DAY_MS;
+  // L'essai ne concerne que les comptes qui n'ont jamais eu d'offre.
+  if (!subscription?.plan && trialEndsAt !== null && trialEndsAt > now) {
+    return { plan: TRIAL_PLAN, active: true, paid: false, trial: true, maxProfiles: PLANS[TRIAL_PLAN].maxProfiles, expiresAt: trialEndsAt, trialEndsAt, msLeft: trialEndsAt - now };
+  }
+  return { plan: 'expired', active: false, paid: false, maxProfiles: 0, expiresAt: expiresMs, trialEndsAt, msLeft: 0 };
 }
 
 export function formatTimeLeft(ms, lang = 'fr') {

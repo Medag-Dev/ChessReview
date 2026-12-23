@@ -1,4 +1,4 @@
-import { json, bearerToken, isAdminEmail } from '../lib/http.mjs';
+import { json, bearerToken, isAdminEmail, isAdminUser } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 import { mailConfigured, activeProvider } from '../lib/provider.mjs';
 
@@ -14,7 +14,7 @@ export default async req => {
     if (!token) return json(401, { error: 'Connexion requise.' });
     let decoded;
     try { decoded = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée.' }); }
-    if (!isAdminEmail(decoded.email, process.env)) return json(403, { error: 'Accès administrateur refusé.' });
+    if (!isAdminUser(decoded, process.env)) return json(403, { error: 'Accès administrateur refusé.' });
 
     const cursor = new URL(req.url).searchParams.get('cursor') || undefined;
     const page = await auth.listUsers(300, cursor);

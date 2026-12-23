@@ -1,5 +1,5 @@
 // ChessAnalyx Service Worker — veille, synchronisation en arrière-plan et secours hors-ligne.
-const CACHE = 'chessanalyx-shell-v19';
+const CACHE = 'chessanalyx-shell-v20';
 const SHELL = [
   './', './index.html', './style.css', './premium.css', './responsive.css', './plans.js', './scene3d.js', './script.js', './play.mjs', './learn.mjs', './bot-profiles.mjs', './progress-utils.mjs', './puzzle-progress.mjs', './sounds.js', './data/puzzles-seed.js', './vendor/stockfish/stockfish-19-lite-single.js', './vendor/stockfish/stockfish-19-lite-single.wasm', './manifest.webmanifest',
   './images/chessanalyx-mark.svg', './images/chessanalyx-mark-192.png', './images/chessanalyx-mark-512.png',

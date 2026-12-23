@@ -27,16 +27,20 @@ export default async (req) => {
 
     // Limite anti-abus : un seul e-mail de réinitialisation par compte toutes les 60 secondes.
     const throttleRef = db.collection('passwordResetThrottle').doc(user.uid);
-    const throttle = await throttleRef.get();
-    const last = throttle.exists ? (throttle.data().lastSentAt?.toMillis?.() || 0) : 0;
-    if (Date.now() - last < 60_000) return json(200, { ok: true, throttled: true });
+    const allowed = await db.runTransaction(async tx => {
+      const snap = await tx.get(throttleRef);
+      const last = snap.exists ? (snap.data().lastSentAt?.toMillis?.() || 0) : 0;
+      if (Date.now() - last < 60_000) return false;
+      tx.set(throttleRef, { lastSentAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return true;
+    });
+    if (!allowed) return json(200, { ok: true });
 
     const profileSnap = await db.collection('users').doc(user.uid).get();
     const profile = profileSnap.exists ? profileSnap.data() : {};
     const lang = profile.settings?.lang === 'en' ? 'en' : profile.settings?.lang === 'fr' ? 'fr' : (requestedLang || 'fr');
     const base = siteBase(env, req);
     const link = await auth.generatePasswordResetLink(email, { url: `${base}/`, handleCodeInApp: false });
-    await throttleRef.set({ lastSentAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     await sendMail('password_reset', profileCtx(profile, {
       to: email, name: profile.displayName || user.displayName || email.split('@')[0], lang, base, link,
       preheader: lang === 'en' ? 'Choose a new password for your ChessAnalyx account.' : 'Choisis un nouveau mot de passe pour ton compte ChessAnalyx.'

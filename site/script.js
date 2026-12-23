@@ -3,7 +3,7 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPas
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromCache, setDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limit, startAfter, where, increment, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { Chess } from 'https://esm.sh/chess.js@1.4.0';
 import { initI18n, t, getLang, getLocale, setLang, onLangChange, translateTree } from './lang/i18n.js';
-import { PLANS, PLAN_FEATURES, PLAN_PRICES, resolveAccess } from './plans.js';
+import { PLANS, PLAN_FEATURES, PLAN_PRICES, TRIAL_DAYS, formatTimeLeft, resolveAccess } from './plans.js';
 import seedPuzzles from './data/puzzles-seed.js';
 import { emptyPuzzleStats, mergePuzzleStats, mergeSolvedPuzzleIds } from './puzzle-progress.mjs';
 import { initPlayPage } from './play.mjs';
@@ -376,6 +376,7 @@ function applyProfile(data) {
   state.activeChessAccountKey = key;
 }
 function reconcileProfile(data) {
+  if (data.createdAt) state.profile.createdAt = data.createdAt;
   if (JSON.stringify(data.subscription || null) !== JSON.stringify(state.profile.subscription || null)) { state.profile.subscription = data.subscription || null; if (state.sessionReady) refreshAccess(); }
   const baseAccounts = Object.fromEntries(ACCOUNT_KEYS.map(k => [k, null]));
   const accounts = { ...baseAccounts, ...(data.accounts || {}) };
@@ -517,7 +518,8 @@ function showProfilePicker() {
 
 // ---------------- Offres payantes uniquement : Basic (10 profils), Premium (20) ----------------
 function computeAccess() {
-  return resolveAccess({ subscription: state.profile?.subscription || null });
+  // Compte tout juste créé : createdAt n'est pas encore revenu du serveur, on prend la date d'inscription Auth.
+  return resolveAccess({ subscription: state.profile?.subscription || null, createdAt: state.profile?.createdAt || state.user?.metadata?.creationTime || null });
 }
 function refreshAccess() {
   const before = state.access;
@@ -535,6 +537,7 @@ function refreshAccess() {
   return a;
 }
 function requireAccess() { return !!refreshAccess().active; }
+function trialLabel() { return getLang() === 'en' ? 'Free trial' : 'Essai gratuit'; }
 function planLabel(plan) { return plan === 'expired' ? (state.profile?.subscription?.plan ? 'Abonnement expiré' : 'Aucun abonnement actif') : PLANS[plan]?.label || plan; }
 function renderPlanUI() {
   const a = state.access; if (!a) return;
@@ -543,7 +546,7 @@ function renderPlanUI() {
   if (pill) {
     pill.classList.toggle('hidden', !state.user);
     pill.dataset.plan = a.plan;
-    pill.textContent = planLabel(a.plan);
+    pill.textContent = a.trial ? `${trialLabel()} · ${formatTimeLeft(a.msLeft, getLang())}` : planLabel(a.plan);
   }
   const panel = $('#plan-panel-body');
   if (panel) {
@@ -552,11 +555,11 @@ function renderPlanUI() {
     const expires = a.expiresAt || dateMs(sub.expiresAt);
     const activated = dateMs(sub.activatedAt) || (expires ? expires - (sub.period === 'annual' ? 365 : 30) * 86400000 : null);
     const progress = expires && activated ? Math.max(0, Math.min(100, ((Date.now() - activated) / Math.max(1, expires - activated)) * 100)) : 0;
-    const provider = sub.provider === 'admin' ? 'Accès offert par l’administration' : sub.provider === 'maketou' ? 'Paiement sécurisé Maketou' : 'Aucun paiement actif';
+    const provider = a.trial ? trialLabel() : sub.provider === 'admin' ? 'Accès offert par l’administration' : sub.provider === 'maketou' ? 'Paiement sécurisé Maketou' : 'Aucun paiement actif';
     const timeRow = expires ? `<div class="setting-row"><div><strong>${a.active ? 'Prochaine échéance' : 'Date d’expiration'}</strong></div><span class="plan-value">${escapeHTML(new Date(expires).toLocaleDateString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric' }))}</span></div>` : '';
     const progressRow = a.paid && expires ? `<div class="subscription-tracking"><div><strong>Suivi de ton abonnement</strong><span>${a.active ? 'Accès actif' : 'Accès expiré'} · ${Math.max(0, Math.ceil((expires - Date.now()) / 86400000))} jour(s) restant(s)</span></div><div class="subscription-track"><i style="width:${progress}%"></i></div></div>` : '';
     panel.innerHTML = `
-      <div class="setting-row"><div><strong>Offre actuelle</strong></div><span class="plan-badge" data-plan="${a.plan}">${escapeHTML(planLabel(a.plan))}</span></div>
+      <div class="setting-row"><div><strong>Offre actuelle</strong></div><span class="plan-badge" data-plan="${a.plan}">${escapeHTML(a.trial ? trialLabel() : planLabel(a.plan))}</span></div>
       <div class="setting-row"><div><strong>Statut</strong></div><span class="plan-value">${a.active ? 'Actif' : 'Inactif'}</span></div>
       <div class="setting-row"><div><strong>Mode d’attribution</strong></div><span class="plan-value">${escapeHTML(provider)}</span></div>
       <div class="setting-row"><div><strong>Profils utilisés</strong></div><span class="plan-value">${used} / ${a.maxProfiles}</span></div>
@@ -574,11 +577,14 @@ function showPlans({ blocking = false } = {}) {
   overlay.id = 'plans-overlay'; overlay.className = 'plans-overlay'; overlay.dataset.blocking = blocking ? '1' : '0';
   overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
   const hadPaid = !!state.profile?.subscription?.plan;
-  const title = blocking ? (hadPaid ? 'Abonnement expiré' : 'Un abonnement est nécessaire') : 'Choisis ton offre';
+  const title = blocking ? (hadPaid ? 'Abonnement expiré' : 'Ton essai gratuit est terminé') : 'Choisis ton offre';
+  const trialNote = a.trial ? (getLang() === 'en'
+    ? `Free ${TRIAL_DAYS}-day trial: ${formatTimeLeft(a.msLeft, 'en')} left. No card required.`
+    : `Essai gratuit de ${TRIAL_DAYS} jours : il te reste ${formatTimeLeft(a.msLeft, 'fr')}. Aucune carte bancaire demandée.`) : '';
   const card = plan => {
     const price = PLAN_PRICES[billingPeriod][plan];
     return `
-    <article class="plan-card ${plan === 'premium' ? 'featured' : ''} ${a.plan === plan ? 'current' : ''}">
+    <article class="plan-card ${plan === 'premium' ? 'featured' : ''} ${a.paid && a.plan === plan ? 'current' : ''}">
       ${plan === 'premium' ? '<span class="plan-ribbon">Recommandé</span>' : ''}
       <h3>${PLANS[plan].label}</h3>
       <div class="plan-price">
@@ -589,13 +595,14 @@ function showPlans({ blocking = false } = {}) {
       </div>
       <div class="plan-note">${billingPeriod === 'annual' ? 'Paiement unique valable 1 an' : 'Paiement valable 1 mois'} · Prix en dollars US</div>
       <ul>${PLAN_FEATURES[plan].map(f => `<li><i class="fa-solid fa-check"></i>${f}</li>`).join('')}</ul>
-      <button type="button" class="button ${plan === 'premium' ? 'button-primary' : 'button-outline'}" data-checkout="${plan}" ${a.plan === plan ? 'disabled' : ''}>${a.plan === plan ? 'Offre actuelle' : plan === 'basic' ? 'Choisir Basic' : 'Choisir Premium'}</button>
+      <button type="button" class="button ${plan === 'premium' ? 'button-primary' : 'button-outline'}" data-checkout="${plan}" ${a.paid && a.plan === plan ? 'disabled' : ''}>${a.paid && a.plan === plan ? 'Offre actuelle' : plan === 'basic' ? 'Choisir Basic' : 'Choisir Premium'}</button>
     </article>`;
   };
   overlay.innerHTML = `
     <div class="plans-dialog">
       <div class="profile-pick-brand"><img src="images/chessanalyx-mark.svg" alt=""><span>ChessAnalyx</span></div>
       <h2>${title}</h2>
+      ${trialNote ? `<p data-no-i18n><strong>${trialNote}</strong></p>` : ''}
       <p>Choisis une offre pour continuer à utiliser ChessAnalyx. Tes profils et tes parties sont conservés.</p>
       <div class="billing-toggle" role="group" aria-label="Durée"><button type="button" data-billing="monthly" class="${billingPeriod === 'monthly' ? 'on' : ''}">Mensuel</button><button type="button" data-billing="annual" class="${billingPeriod === 'annual' ? 'on' : ''}">Annuel</button></div>
       <div class="plan-grid">${card('basic')}${card('premium')}</div>
@@ -637,7 +644,7 @@ async function pullSubscription(button, { silent = false } = {}) {
       await fetch('/.netlify/functions/maketou-verify', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
     } catch (error) { console.warn('Vérification serveur du paiement :', error); }
     const snap = await getDoc(userRef());
-    if (snap.exists()) state.profile.subscription = snap.data().subscription || null;
+    if (snap.exists()) { state.profile.subscription = snap.data().subscription || null; state.profile.createdAt = snap.data().createdAt || state.profile.createdAt; }
     const a = refreshAccess();
     if (!silent) toast(a.paid ? 'Abonnement actif.' : 'Aucun abonnement actif détecté pour le moment.', a.paid ? 'success' : 'error');
   } catch (error) { console.warn('Abonnement :', error); if (!silent) toast('Impossible de vérifier l’abonnement pour le moment.', 'error'); }

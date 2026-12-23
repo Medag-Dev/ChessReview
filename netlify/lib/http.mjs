@@ -45,4 +45,7 @@ export function bearerToken(req) {
 export function adminEmails(env = process.env) {
   return String(env.ADMIN_EMAILS || '').split(/[,;\s]+/).map(x => x.trim().replace(/^["']+|["']+$/g, '').toLowerCase()).filter(Boolean);
 }
+// Accès admin : l'adresse doit figurer dans ADMIN_EMAILS ET être vérifiée (sinon n'importe qui
+// pourrait créer un compte mot de passe avec l'adresse de l'administrateur).
+export const isAdminUser = (token, env = process.env) => token?.email_verified === true && isAdminEmail(token.email, env);
 export const isAdminEmail = (email, env = process.env) => !!email && adminEmails(env).includes(String(email).trim().toLowerCase());

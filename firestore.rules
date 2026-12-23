@@ -15,6 +15,16 @@ service cloud.firestore {
         && (expiry == null || (expiry is timestamp && expiry > request.time));
     }
 
+    // Essai gratuit de 7 jours : createdAt est fixé par le serveur à la création et n'est plus modifiable.
+    function activeTrial() {
+      let rawSub = resource.data.get('subscription', {});
+      let sub = rawSub is map ? rawSub : {};
+      let created = resource.data.get('createdAt', null);
+      return sub.get('plan', '') == ''
+        && created is timestamp
+        && request.time < created + duration.value(7, 'd');
+    }
+
     function profileCount(accounts) {
       let a = accounts is map ? accounts : {};
       return
@@ -45,7 +55,7 @@ service cloud.firestore {
       let sub = rawSub is map ? rawSub : {};
       return activePaidSubscription()
         ? (sub.get('plan', '') == 'premium' ? 20 : 10)
-        : 0;
+        : (activeTrial() ? 20 : 0);
     }
 
     match /users/{userId} {

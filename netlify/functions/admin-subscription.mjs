@@ -1,5 +1,5 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { json, bearerToken, originAllowed, siteBase, isAdminEmail } from '../lib/http.mjs';
+import { json, bearerToken, originAllowed, siteBase, isAdminUser } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
 import { sendMail, profileCtx } from '../lib/mailer.mjs';
 import { configProblem } from '../lib/provider.mjs';
@@ -16,7 +16,7 @@ export default async req => {
     if (!token) return json(401, { error: 'Connexion requise.' });
     let decoded;
     try { decoded = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée.' }); }
-    if (!isAdminEmail(decoded.email, env)) return json(403, { error: 'Accès administrateur refusé.' });
+    if (!isAdminUser(decoded, env)) return json(403, { error: 'Accès administrateur refusé.' });
 
     const body = await req.json().catch(() => ({}));
     const uid = String(body.uid || '');

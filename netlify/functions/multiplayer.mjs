@@ -4,15 +4,11 @@ import { randomInt } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { json, bearerToken, originAllowed } from '../lib/http.mjs';
 import { adminServices, ConfigError } from '../lib/firebase.mjs';
+import { resolveAccess } from '../../site/plans.js';
 
 const cleanCode = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 const cleanName = value => String(value || 'Joueur').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 40) || 'Joueur';
 const newCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('');
-function paid(sub = {}) {
-  const expires = sub.expiresAt?.toDate ? sub.expiresAt.toDate().getTime() : Date.parse(sub.expiresAt || '');
-  return ['basic', 'premium'].includes(String(sub.plan || '').toLowerCase()) && sub.status === 'active' && Number.isFinite(expires) && expires > Date.now();
-}
-
 export default async req => {
   if (req.method !== 'POST') return json(405, { error: 'Méthode non autorisée.' });
   if (!originAllowed(req)) return json(403, { error: 'Origine non autorisée.' });
@@ -21,7 +17,7 @@ export default async req => {
     const token = bearerToken(req); if (!token) return json(401, { error: 'Connexion requise.' });
     let user; try { user = await auth.verifyIdToken(token); } catch { return json(401, { error: 'Session expirée.' }); }
     const userSnap = await db.collection('users').doc(user.uid).get();
-    if (!userSnap.exists || !paid(userSnap.data()?.subscription || {})) return json(403, { error: 'Un abonnement actif est nécessaire pour jouer en ligne.' });
+    if (!userSnap.exists || !resolveAccess(userSnap.data()).active) return json(403, { error: 'Un abonnement actif est nécessaire pour jouer en ligne.' });
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || '');
 

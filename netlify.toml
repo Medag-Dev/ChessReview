@@ -41,6 +41,7 @@
     Strict-Transport-Security = "max-age=31536000"
     # Autorise les popups Google (Firebase Auth signInWithPopup).
     Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+    Content-Security-Policy = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
 
 # --- Cache ---
 [[headers]]
