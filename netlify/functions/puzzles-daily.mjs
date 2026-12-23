@@ -3,6 +3,8 @@
 // et quelques énigmes Chess.com supplémentaires pour enrichir la bibliothèque chaque jour.
 // Les réponses sont mises en cache une heure côté CDN ; le site garde toujours la bibliothèque locale en secours.
 import { Chess } from 'chess.js';
+import puzzleSeed from '../../site/data/puzzles-seed.js';
+import { selectDailyPuzzleBatch } from '../lib/puzzle-selection.mjs';
 
 const UA = 'ChessAnalyx/1.0 (daily puzzles; https://chessanalyx.com)';
 const json = (status, payload, cache = 'no-store') => new Response(JSON.stringify(payload), {
@@ -97,9 +99,30 @@ export default async (req) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(String(asked || ''))) date = asked;
   } catch {}
   const [li, cc, extras] = await Promise.allSettled([lichessDaily(date), chesscomDaily(date), chesscomExtras(date)]);
-  const puzzles = [li, cc].map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean);
+  const featured = [li, cc].map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean);
   const extraList = extras.status === 'fulfilled' ? extras.value : [];
-  for (const p of extraList) if (!puzzles.some(x => x.f === p.f)) puzzles.push(p);
+  for (const p of extraList) if (!featured.some(x => x.f === p.f)) featured.push(p);
+
+  // 200 énigmes réelles et sous licence CC0, issues de la base Lichess déjà embarquée.
+  // La sélection tourne chaque jour de façon déterministe : aucun puzzle fictif n'est généré.
+  const daily = selectDailyPuzzleBatch(puzzleSeed.filter(p => p.s === 'lichess'), date, {
+    limit: 200,
+    excludeIds: featured.map(p => p.i),
+    validate: source => {
+      const board = new Chess(source.f);
+      if (source.u) {
+        const u = source.u;
+        if (!board.move({ from: u.slice(0,2), to: u.slice(2,4), promotion: u[4] || undefined })) return false;
+      }
+      for (const u of String(source.m).trim().split(/\s+/)) {
+        if (u.length < 4) return false;
+        const move = board.move({ from: u.slice(0,2), to: u.slice(2,4), promotion: u[4] || undefined });
+        if (!move) return false;
+      }
+      return true;
+    }
+  });
+  const puzzles = [...featured, ...daily];
   if (!puzzles.length) return json(503, { date, puzzles: [], error: 'Sources d’énigmes momentanément indisponibles.' });
-  return json(200, { date, puzzles }, 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+  return json(200, { date, dailyCount: daily.length, puzzles }, 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
 };

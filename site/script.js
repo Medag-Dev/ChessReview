@@ -3,8 +3,12 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPas
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromCache, setDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limit, startAfter, where, increment, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { Chess } from 'https://esm.sh/chess.js@1.4.0';
 import { initI18n, t, getLang, getLocale, setLang, onLangChange, translateTree } from './lang/i18n.js';
-import { PLANS, PLAN_FEATURES, PLAN_PRICES, resolveAccess, formatTimeLeft } from './plans.js';
+import { PLANS, PLAN_FEATURES, PLAN_PRICES, resolveAccess } from './plans.js';
 import seedPuzzles from './data/puzzles-seed.js';
+import { emptyPuzzleStats, mergePuzzleStats, mergeSolvedPuzzleIds } from './puzzle-progress.mjs';
+import { initPlayPage } from './play.mjs';
+import { initLearnPage } from './learn.mjs';
+import { recordLearningActivity } from './progress-utils.mjs';
 import { initAuthScene3D, applyScene3DSettings } from './scene3d.js';
 let billingPeriod = 'monthly';
 
@@ -35,10 +39,9 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 const TABLE_CHUNK = 100;
-// Jusqu'à 20 emplacements de profils (Chess.com et/ou Lichess). La limite réellement autorisée
-// dépend de l'offre : essai gratuit 2, Basic 10, Premium 20 (voir plans.js).
+// Jusqu'à 20 emplacements de profils (Chess.com et/ou Lichess). Basic : 10, Premium : 20 ; aucun accès sans abonnement.
 const ACCOUNT_KEYS = Array.from({ length: 20 }, (_, i) => (i === 0 ? 'chesscom' : `chesscom${i + 1}`));
-const maxProfiles = () => state.access?.maxProfiles ?? PLANS.trial.maxProfiles;
+const maxProfiles = () => state.access?.maxProfiles ?? 0;
 const REVIEW_VERSION = 3;
 const DEFAULT_AVATAR = 'images/chess-avatar-default.svg';
 // Toutes les pièces (analyse, mini-échiquiers, puzzles, vignettes et vidéo) proviennent du jeu local choisi dans les préférences.
@@ -403,8 +406,8 @@ let bootSeq = 0;
 onAuthStateChanged(auth, async (user) => {
   const seq = ++bootSeq;
   state.user = user;
-  if (!user) { resetSession(); $('#auth-screen').classList.remove('hidden'); $('#app-shell').classList.add('hidden'); showDeviceProfilePicker(); return; }
-  $('#auth-screen').classList.add('hidden'); $('#app-shell').classList.remove('hidden');
+  if (!user) { puzzleCloudReadyUid = null; $('#mobile-tabbar')?.setAttribute('hidden', ''); resetSession(); $('#auth-screen').classList.remove('hidden'); $('#app-shell').classList.add('hidden'); showDeviceProfilePicker(); return; }
+  $('#mobile-tabbar')?.removeAttribute('hidden'); $('#auth-screen').classList.add('hidden'); $('#app-shell').classList.remove('hidden');
   try {
     let data = null, fromCache = false;
     try { const cached = await getDocFromCache(userRef()); if (cached.exists()) { data = cached.data(); fromCache = true; } } catch {}
@@ -416,6 +419,8 @@ onAuthStateChanged(auth, async (user) => {
     }
     if (seq !== bootSeq) return;
     applyProfile(data);
+    void syncPuzzleProgressFromCloud();
+    void syncLearningProgressFromCloud(user);
     try { const w = sessionStorage.getItem('cr:wantedProfile'); sessionStorage.removeItem('cr:wantedProfile'); if (w && state.profile.accounts[w]) state.activeChessAccountKey = w; } catch {}
     startSession();
     void checkAdminAccess();
@@ -510,24 +515,15 @@ function showProfilePicker() {
   };
 }
 
-// ---------------- Offres : essai gratuit (7 jours · 2 profils), Basic (10), Premium (20) ----------------
+// ---------------- Offres payantes uniquement : Basic (10 profils), Premium (20) ----------------
 function computeAccess() {
-  const created = state.profile?.trialStartedAt || null; // l'essai démarre à la première utilisation, pas à la création du compte
-  return resolveAccess({ createdAtMs: created, subscription: state.profile?.subscription || null });
+  return resolveAccess({ subscription: state.profile?.subscription || null });
 }
 function refreshAccess() {
-  const uid = state.user && auth.currentUser?.uid;
-  if (uid && state.sessionReady && !state.profile?.subscription && !state.profile?.trialStartedAt && state.trialStamped !== uid) {
-    state.trialStamped = uid;
-    setDoc(userRef(), { trialStartedAt: serverTimestamp() }, { merge: true })
-      .then(() => { state.profile = { ...state.profile, trialStartedAt: state.profile?.trialStartedAt || Date.now() }; })
-      .catch(error => console.warn('Démarrage de l’essai :', error));
-  }
   const before = state.access;
   state.access = computeAccess();
   const a = state.access;
   if (before?.active && !a.active) {
-    // L'essai ou l'abonnement vient de se terminer : on met en pause synchronisation et analyse.
     clearInterval(state.livePollTimer); state.livePollTimer = null;
     for (const run of Object.values(syncRuns)) run.id++;
     cancelAnalysis(); state.servicesBooted = false;
@@ -539,7 +535,7 @@ function refreshAccess() {
   return a;
 }
 function requireAccess() { return !!refreshAccess().active; }
-function planLabel(plan) { return plan === 'trial' ? 'Essai gratuit' : plan === 'expired' ? (state.profile?.subscription?.plan ? 'Abonnement expiré' : 'Essai gratuit terminé') : PLANS[plan]?.label || plan; }
+function planLabel(plan) { return plan === 'expired' ? (state.profile?.subscription?.plan ? 'Abonnement expiré' : 'Aucun abonnement actif') : PLANS[plan]?.label || plan; }
 function renderPlanUI() {
   const a = state.access; if (!a) return;
   const used = ACCOUNT_KEYS.filter(k => state.profile?.accounts?.[k]?.username).length;
@@ -547,8 +543,7 @@ function renderPlanUI() {
   if (pill) {
     pill.classList.toggle('hidden', !state.user);
     pill.dataset.plan = a.plan;
-    pill.textContent = a.plan === 'trial' ? `Essai gratuit · ${formatTimeLeft(a.msLeft, getLang())} restants`
-      : planLabel(a.plan);
+    pill.textContent = planLabel(a.plan);
   }
   const panel = $('#plan-panel-body');
   if (panel) {
@@ -557,10 +552,8 @@ function renderPlanUI() {
     const expires = a.expiresAt || dateMs(sub.expiresAt);
     const activated = dateMs(sub.activatedAt) || (expires ? expires - (sub.period === 'annual' ? 365 : 30) * 86400000 : null);
     const progress = expires && activated ? Math.max(0, Math.min(100, ((Date.now() - activated) / Math.max(1, expires - activated)) * 100)) : 0;
-    const provider = sub.provider === 'admin' ? 'Accès offert par l’administration' : sub.provider === 'maketou' ? 'Paiement sécurisé Maketou' : 'Offre gratuite';
-    const timeRow = a.plan === 'trial'
-      ? `<div class="setting-row"><div><strong>Temps restant</strong></div><span class="plan-value">${escapeHTML(formatTimeLeft(a.msLeft, getLang()))}</span></div>`
-      : expires ? `<div class="setting-row"><div><strong>${a.active ? 'Prochaine échéance' : 'Date d’expiration'}</strong></div><span class="plan-value">${escapeHTML(new Date(expires).toLocaleDateString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric' }))}</span></div>` : '';
+    const provider = sub.provider === 'admin' ? 'Accès offert par l’administration' : sub.provider === 'maketou' ? 'Paiement sécurisé Maketou' : 'Aucun paiement actif';
+    const timeRow = expires ? `<div class="setting-row"><div><strong>${a.active ? 'Prochaine échéance' : 'Date d’expiration'}</strong></div><span class="plan-value">${escapeHTML(new Date(expires).toLocaleDateString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric' }))}</span></div>` : '';
     const progressRow = a.paid && expires ? `<div class="subscription-tracking"><div><strong>Suivi de ton abonnement</strong><span>${a.active ? 'Accès actif' : 'Accès expiré'} · ${Math.max(0, Math.ceil((expires - Date.now()) / 86400000))} jour(s) restant(s)</span></div><div class="subscription-track"><i style="width:${progress}%"></i></div></div>` : '';
     panel.innerHTML = `
       <div class="setting-row"><div><strong>Offre actuelle</strong></div><span class="plan-badge" data-plan="${a.plan}">${escapeHTML(planLabel(a.plan))}</span></div>
@@ -581,7 +574,7 @@ function showPlans({ blocking = false } = {}) {
   overlay.id = 'plans-overlay'; overlay.className = 'plans-overlay'; overlay.dataset.blocking = blocking ? '1' : '0';
   overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
   const hadPaid = !!state.profile?.subscription?.plan;
-  const title = blocking ? (hadPaid ? 'Abonnement expiré' : 'Ton essai gratuit est terminé') : 'Choisis ton offre';
+  const title = blocking ? (hadPaid ? 'Abonnement expiré' : 'Un abonnement est nécessaire') : 'Choisis ton offre';
   const card = plan => {
     const price = PLAN_PRICES[billingPeriod][plan];
     return `
@@ -681,6 +674,7 @@ function showDeviceProfilePicker() {
   return true;
 }
 function startSession() {
+  renderLearningProgress();
   saveDeviceProfiles();
   applySettings(); resetAnalysisView({ keepPage: true });
   state.sessionReady = true; state.servicesBooted = false;
@@ -1862,16 +1856,19 @@ function updateUserUI() {
 }
 
 // ---------------- Navigation ----------------
-const pageNames = { dashboard: "Vue d'ensemble", accounts: 'Profils', pgn: 'Lecteur PGN', games: 'Bibliothèque', analysis: 'Analyse', puzzles: 'Énigmes', messages: 'Messages', stats: 'Statistiques', settings: 'Paramètres', admin: 'Administration' };
+const pageNames = { dashboard: "Vue d'ensemble", accounts: 'Profils', play: 'Jouer', learn: 'Apprendre', pgn: 'Lecteur PGN', games: 'Bibliothèque', analysis: 'Analyse', puzzles: 'Énigmes', messages: 'Messages', stats: 'Progression', settings: 'Profil', admin: 'Administration' };
 function navigate(page) {
   if (!pageNames[page] || (page === 'admin' && $('#admin-nav')?.classList.contains('hidden'))) return;
   state.currentPage = page;
   $$('.page').forEach(el => el.classList.toggle('active', el.id === `page-${page}`));
   $$('.nav-item[data-page]').forEach(el => el.classList.toggle('active', el.dataset.page === page));
+  $$('.mobile-tabbar [data-page]').forEach(el => el.classList.toggle('active', el.dataset.page === page));
   $('#topbar-page').textContent = pageNames[page];
   $('#sidebar').classList.remove('open');
   document.body.classList.remove('nav-open');
   if (page === 'games') renderGames();
+  if (page === 'play') initPlayPage();
+  if (page === 'learn') initLearnPage();
   if (page === 'stats') renderStats();
   if (page === 'puzzles') void initPuzzlesPage();
   if (page === 'messages') void openMessagesPage();
@@ -1882,6 +1879,50 @@ function navigate(page) {
 document.addEventListener('click', (event) => {
   const pageTarget = event.target.closest('[data-page]');
   if (pageTarget) { navigate(pageTarget.dataset.page); }
+});
+
+// Progression XP : cache locale immédiate et synchronisation Firestore par UID dès qu'un compte est connecté.
+function renderLearningProgress(data = null) {
+  if (!data) { try { data = JSON.parse(localStorage.getItem('chessanalyx-learning-progress-v1') || '{}'); } catch { data = {}; } }
+  const xp = Math.max(0, Number(data?.xp) || 0), level = Math.floor(xp / 250) + 1, within = xp % 250;
+  if ($('#stats-learning-xp')) $('#stats-learning-xp').textContent = `${xp} XP`;
+  if ($('#stats-learning-level')) $('#stats-learning-level').textContent = `Niveau ${level}`;
+  if ($('#stats-learning-next')) $('#stats-learning-next').textContent = `${250 - within} XP avant le niveau suivant`;
+  if ($('#stats-learning-fill')) $('#stats-learning-fill').style.width = `${within / 250 * 100}%`;
+  if ($('#stats-learning-streak')) $('#stats-learning-streak').textContent = String(Math.max(0, Number(data?.dailyStreak) || 0));
+  if ($('#stats-learning-badges')) $('#stats-learning-badges').textContent = `${Array.isArray(data?.badges) ? data.badges.length : 0} badges`;
+  if ($('#stats-learning-lessons')) $('#stats-learning-lessons').textContent = String(Array.isArray(data?.lessons) ? data.lessons.length : 0);
+  if ($('#stats-learning-puzzles')) $('#stats-learning-puzzles').textContent = String(Math.max(0, Number(data?.puzzlesSolved) || 0));
+}
+async function syncLearningProgressFromCloud(user = auth.currentUser) {
+  if (!user?.uid) return;
+  try {
+    const ref = doc(db, 'users', user.uid, 'learningProgress', 'state');
+    const snap = await getDoc(ref); if (!snap.exists()) return;
+    const cloud = snap.data() || {}; let local = {};
+    try { local = JSON.parse(localStorage.getItem('chessanalyx-learning-progress-v1') || '{}'); } catch {}
+    const merged = { ...local, ...cloud, xp: Math.max(Number(local.xp) || 0, Number(cloud.xp) || 0), gamesPlayed: Math.max(Number(local.gamesPlayed) || 0, Number(cloud.gamesPlayed) || 0), puzzlesSolved: Math.max(Number(local.puzzlesSolved) || 0, Number(cloud.puzzlesSolved) || 0), dailyStreak: Math.max(Number(local.dailyStreak) || 0, Number(cloud.dailyStreak) || 0), lastActiveDate: [local.lastActiveDate, cloud.lastActiveDate].filter(Boolean).sort().at(-1) || '', lessons: [...new Set([...(Array.isArray(local.lessons) ? local.lessons : []), ...(Array.isArray(cloud.lessons) ? cloud.lessons : [])])].slice(0, 100), badges: [...new Set([...(Array.isArray(local.badges) ? local.badges : []), ...(Array.isArray(cloud.badges) ? cloud.badges : [])])].slice(0, 30) };
+    try { localStorage.setItem('chessanalyx-learning-progress-v1', JSON.stringify(merged)); } catch {}
+    const xpText = `${merged.xp} XP · Niveau ${Math.floor(merged.xp / 250) + 1}`;
+    if ($('#play-xp')) $('#play-xp').textContent = xpText;
+    if ($('#learn-xp')) $('#learn-xp').textContent = `${merged.xp} XP`;
+    renderLearningProgress(merged);
+  } catch (error) { console.warn('Lecture de la progression cloud impossible :', error); }
+}
+window.addEventListener('chessanalyx:progress', async event => {
+  const user = auth.currentUser; if (!user?.uid) return;
+  try {
+    const ref = doc(db, 'users', user.uid, 'learningProgress', 'state');
+    const [snap] = await Promise.all([getDoc(ref)]);
+    const cloud = snap.exists() ? snap.data() : {}; let local = {};
+    try { local = JSON.parse(localStorage.getItem('chessanalyx-learning-progress-v1') || '{}'); } catch {}
+    const lessons = [...new Set([...(Array.isArray(cloud.lessons) ? cloud.lessons : []), ...(Array.isArray(local.lessons) ? local.lessons : [])])].slice(0, 100);
+    const badges = [...new Set([...(Array.isArray(cloud.badges) ? cloud.badges : []), ...(Array.isArray(local.badges) ? local.badges : [])])].slice(0, 30);
+    const payload = { xp: Math.max(0, Number(cloud.xp) || 0, Number(local.xp) || 0), gamesPlayed: Math.max(0, Number(cloud.gamesPlayed) || 0, Number(local.gamesPlayed) || 0), puzzlesSolved: Math.max(0, Number(cloud.puzzlesSolved) || 0, Number(local.puzzlesSolved) || 0), dailyStreak: Math.max(0, Number(cloud.dailyStreak) || 0, Number(local.dailyStreak) || 0), lastActiveDate: [cloud.lastActiveDate, local.lastActiveDate].filter(Boolean).sort().at(-1) || '', lessons, badges, updatedAt: serverTimestamp() };
+    await setDoc(ref, payload, { merge: true });
+    try { localStorage.setItem('chessanalyx-learning-progress-v1', JSON.stringify({ ...local, ...payload, updatedAt: new Date().toISOString() })); } catch {}
+    renderLearningProgress(payload);
+  } catch (error) { console.warn('Synchronisation de la progression impossible :', error); }
 });
 // ---------------- Navigation : tiroir mobile accessible ----------------
 // Fond assombri, fermeture par Escape / clic extérieur / choix d'une page, scroll de la page verrouillé,
@@ -3467,7 +3508,7 @@ function showPreferencesOnboarding() {
         <div class="profile-pick-brand"><img src="images/chessanalyx-mark.svg" alt=""><span>ChessAnalyx</span></div>
         <div class="onboarding-art-copy"><span class="onboarding-kicker">BIENVENUE À BORD</span><h2>Ton studio d'analyse,<br><em>à ta façon.</em></h2><p>Quelques choix rapides pour que chaque partie, chaque échiquier et chaque e-mail te ressemble.</p></div>
         <div class="onboarding-board-wrap"><div id="onboard-board-preview" class="onboarding-board-preview"></div><span class="onboarding-float-chip chip-a"><i class="fa-solid fa-gem"></i> Coups brillants</span><span class="onboarding-float-chip chip-b"><i class="fa-solid fa-film"></i> PGN to video</span></div>
-        <div class="onboarding-art-foot"><span><i class="fa-solid fa-lock"></i> Essai gratuit 7 jours</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
+        <div class="onboarding-art-foot"><span><i class="fa-solid fa-lock"></i> Accès sécurisé après paiement</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
       </div>
       <div class="onboarding-main">
         <div class="onboarding-topline"><span id="onboard-step-label">Étape 1 sur 4</span><div class="onboarding-progress" id="onboard-progress" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div></div>
@@ -3972,16 +4013,16 @@ const PUZZLE_THEME_LABELS = {
 const PUZZLE_SOLVED_KEY = 'chessanalyx:puzzles-solved';
 const PUZZLE_STATS_KEY = 'chessanalyx:puzzle-stats';
 const PUZZLE_LIVE_KEY = 'chessanalyx:puzzles-live';
-const loadSolvedPuzzles = () => { try { return new Set(JSON.parse(localStorage.getItem(PUZZLE_SOLVED_KEY) || '[]')); } catch { return new Set(); } };
-const saveSolvedPuzzles = set => { try { localStorage.setItem(PUZZLE_SOLVED_KEY, JSON.stringify([...set].slice(-3000))); } catch {} };
+const puzzleLocalKey = (base, uid = auth.currentUser?.uid || 'guest') => `${base}:${uid}`;
+const loadSolvedPuzzles = (uid = auth.currentUser?.uid || 'guest') => { try { return new Set(JSON.parse(localStorage.getItem(puzzleLocalKey(PUZZLE_SOLVED_KEY, uid)) || '[]')); } catch { return new Set(); } };
+const saveSolvedPuzzles = (set, uid = auth.currentUser?.uid || 'guest') => { try { localStorage.setItem(puzzleLocalKey(PUZZLE_SOLVED_KEY, uid), JSON.stringify([...set].slice(-5000))); } catch {} };
 // Statistiques distinctes : puzzle du jour Lichess, problème du jour Chess.com, entraînement libre.
 const puzzleToday = () => new Date().toISOString().slice(0, 10);
 const emptyDailySide = () => ({ played: 0, solved: 0, streak: 0, best: 0, lastDate: '', lastResult: '' });
-const emptyPuzzleStats = () => ({ daily: { lichess: emptyDailySide(), chesscom: emptyDailySide() }, training: { played: 0, solved: 0, wrong: 0, history: [] } });
-function loadPuzzleStats() {
+function loadPuzzleStats(uid = auth.currentUser?.uid || 'guest') {
   const base = emptyPuzzleStats();
   try {
-    const raw = JSON.parse(localStorage.getItem(PUZZLE_STATS_KEY) || 'null');
+    const raw = JSON.parse(localStorage.getItem(puzzleLocalKey(PUZZLE_STATS_KEY, uid)) || 'null');
     if (!raw || typeof raw !== 'object') return base;
     for (const side of ['lichess', 'chesscom']) Object.assign(base.daily[side], raw.daily?.[side] || {});
     const tr = raw.training || {};
@@ -3989,7 +4030,58 @@ function loadPuzzleStats() {
   } catch {}
   return base;
 }
-const savePuzzleStats = () => { try { localStorage.setItem(PUZZLE_STATS_KEY, JSON.stringify(puzzleState.stats)); } catch {} };
+let puzzleCloudSaveTimer = null;
+let puzzleCloudStatus = 'local';
+let puzzleCloudReadyUid = null;
+const savePuzzleStats = () => {
+  try { localStorage.setItem(puzzleLocalKey(PUZZLE_STATS_KEY), JSON.stringify(puzzleState.stats)); } catch {}
+  if (!auth.currentUser || !db) { puzzleCloudStatus = 'local'; return; }
+  clearTimeout(puzzleCloudSaveTimer);
+  puzzleCloudSaveTimer = setTimeout(() => { void persistPuzzleProgress(); }, 450);
+};
+async function persistPuzzleProgress() {
+  const user = auth.currentUser; if (!user || puzzleCloudReadyUid !== user.uid) return;
+  try {
+    const ref = doc(db, 'users', user.uid, 'puzzleProgress', 'state');
+    await setDoc(ref, { stats: puzzleState.stats, solved: mergeSolvedPuzzleIds([...puzzleState.solved]), updatedAt: serverTimestamp() }, { merge: true });
+    puzzleCloudStatus = 'cloud';
+    const badge = $('#puzzle-user-stats .pz-stats-saved'); if (badge) badge.innerHTML = '<i class="fa-solid fa-cloud-arrow-up"></i> Synchronisées avec ton compte';
+  } catch (error) {
+    puzzleCloudStatus = 'pending'; console.warn('Synchronisation des statistiques de puzzles impossible :', error);
+    const badge = $('#puzzle-user-stats .pz-stats-saved'); if (badge) badge.innerHTML = '<i class="fa-solid fa-cloud"></i> En attente de synchronisation';
+  }
+}
+async function syncPuzzleProgressFromCloud() {
+  const user = auth.currentUser; if (!user) return;
+  puzzleCloudReadyUid = null;
+  puzzleState.stats = loadPuzzleStats(user.uid);
+  puzzleState.solved = loadSolvedPuzzles(user.uid);
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid, 'puzzleProgress', 'state'));
+    if (auth.currentUser?.uid !== user.uid) return;
+    if (snap.exists()) {
+      const cloud = snap.data() || {};
+      puzzleState.stats = mergePuzzleStats(puzzleState.stats, cloud.stats || {});
+      puzzleState.solved = new Set(mergeSolvedPuzzleIds([...puzzleState.solved], cloud.solved));
+    } else {
+      // Migration unique des anciennes statistiques locales non cloisonnées, vers le premier compte connecté.
+      try {
+        const legacyStats = JSON.parse(localStorage.getItem(PUZZLE_STATS_KEY) || 'null');
+        const legacySolved = JSON.parse(localStorage.getItem(PUZZLE_SOLVED_KEY) || '[]');
+        if (legacyStats) puzzleState.stats = mergePuzzleStats(puzzleState.stats, legacyStats);
+        if (Array.isArray(legacySolved)) puzzleState.solved = new Set(mergeSolvedPuzzleIds([...puzzleState.solved], legacySolved));
+      } catch {}
+    }
+    puzzleCloudReadyUid = user.uid;
+    try { localStorage.setItem(puzzleLocalKey(PUZZLE_STATS_KEY, user.uid), JSON.stringify(puzzleState.stats)); localStorage.setItem(puzzleLocalKey(PUZZLE_SOLVED_KEY, user.uid), JSON.stringify(mergeSolvedPuzzleIds([...puzzleState.solved]))); } catch {}
+    puzzleCloudStatus = 'cloud';
+    await persistPuzzleProgress();
+    try { localStorage.removeItem(PUZZLE_STATS_KEY); localStorage.removeItem(PUZZLE_SOLVED_KEY); } catch {}
+    if (state.currentPage === 'puzzles') renderPuzzleUserStats();
+  } catch (error) {
+    puzzleCloudStatus = 'pending'; console.warn('Lecture du progrès puzzle cloud impossible :', error);
+  }
+}
 function shiftDay(dateStr, delta) {
   const d = new Date(`${dateStr}T00:00:00Z`); if (Number.isNaN(d.getTime())) return '';
   d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10);
@@ -4051,7 +4143,7 @@ function saveLivePuzzleCache(puzzles, date) {
     const cache = JSON.parse(localStorage.getItem(PUZZLE_LIVE_KEY) || 'null');
     const byId = new Map((cache?.puzzles || []).map(p => [p.i, p]));
     for (const p of puzzles) byId.set(p.i, p);
-    const kept = [...byId.values()].sort((a, b) => (Number(!!b.d) - Number(!!a.d)) || String(b.d).localeCompare(String(a.d)) || (b.a - a.a)).slice(0, 90);
+    const kept = [...byId.values()].sort((a, b) => (Number(!!b.d) - Number(!!a.d)) || String(b.d).localeCompare(String(a.d)) || (b.a - a.a)).slice(0, 3500);
     localStorage.setItem(PUZZLE_LIVE_KEY, JSON.stringify({ date, savedAt: Date.now(), puzzles: kept }));
   } catch {}
 }
@@ -4098,10 +4190,9 @@ function puzzleDailies() {
   const official = dated.filter(p => p.k !== 'extra');
   const pool = official.length ? official : dated;
   const latest = pool.reduce((max, p) => p.d > max ? p.d : max, '');
-  const today = pool.filter(p => p.d === latest);
-  // Un seul défi quotidien est présenté : sélection stable, équilibrée et reproductible.
-  return today.sort((a, b) => Math.abs((a.r || 1500) - 1500) - Math.abs((b.r || 1500) - 1500)
-    || (a.s === 'lichess' ? -1 : 1) || String(a.i).localeCompare(String(b.i))).slice(0, 1);
+  // Toutes les énigmes du lot quotidien restent accessibles ; la carte d'accueil en met trois en avant.
+  return pool.filter(p => p.d === latest).sort((a, b) => (a.r - b.r)
+    || (a.s === 'lichess' ? -1 : 1) || String(a.i).localeCompare(String(b.i)));
 }
 function filteredPuzzles() {
   const f = puzzleState.filter, term = f.search.trim().toLowerCase();
@@ -4150,15 +4241,22 @@ function recordPuzzleResult(m, solved) {
   if (!m || m.recorded) return;
   m.recorded = true;
   const stats = puzzleState.stats, p = m.p, today = puzzleToday();
-  if (p.d) {
+  if (p.d === today) {
     const side = stats.daily[p.s] || (stats.daily[p.s] = emptyDailySide());
-    // Un seul résultat officiel par jour et par source : rejouer ou afficher la solution ensuite ne modifie plus la statistique.
-    if (side.lastDate === today) return;
-    side.played += 1; if (solved) side.solved += 1;
-    if (solved) { side.streak = side.lastDate === shiftDay(today, -1) && side.lastResult === 'solved' ? (side.streak || 0) + 1 : 1; side.lastResult = 'solved'; }
-    else { side.streak = 0; side.lastResult = 'failed'; }
+    side.history = Array.isArray(side.history) ? side.history : [];
+    // Une tentative officielle par puzzle et par compte : les 200 énigmes du jour comptent séparément.
+    if (side.history.some(item => item.id === p.i && item.d === today)) return;
+    side.history.unshift({ d: today, id: p.i, ok: !!solved });
+    side.history = side.history.slice(0, 1000);
+    side.played = Math.max(0, Number(side.played) || 0) + 1;
+    if (solved) side.solved = Math.max(0, Number(side.solved) || 0) + 1;
+    if (solved && side.lastSolvedDate !== today) {
+      side.streak = side.lastSolvedDate === shiftDay(today, -1) ? (side.streak || 0) + 1 : 1;
+      side.lastSolvedDate = today;
+      side.best = Math.max(side.best || 0, side.streak || 0);
+    }
     side.lastDate = today;
-    side.best = Math.max(side.best || 0, side.streak || 0);
+    side.lastResult = solved || side.lastSolvedDate === today ? 'solved' : 'failed';
   } else {
     const tr = stats.training;
     tr.played += 1; if (solved) tr.solved += 1; tr.wrong += Math.max(0, m.wrong || 0);
@@ -4170,10 +4268,10 @@ function recordPuzzleResult(m, solved) {
 function puzzleSideStats(source) {
   const side = puzzleState.stats.daily[source] || emptyDailySide();
   const today = puzzleToday();
-  const doneToday = side.lastDate === today;
+  const doneToday = side.lastSolvedDate === today;
   return {
-    today: doneToday ? (side.lastResult === 'solved' ? 'solved' : 'failed') : 'todo',
-    streak: doneToday ? side.streak : (side.lastDate === shiftDay(today, -1) && side.lastResult === 'solved' ? side.streak : 0),
+    today: doneToday ? 'solved' : (side.lastDate === today ? 'failed' : 'todo'),
+    streak: doneToday || side.lastSolvedDate === shiftDay(today, -1) ? side.streak : 0,
     best: side.best || 0, solved: side.solved || 0, played: side.played || 0,
     rate: side.played ? Math.round(side.solved / side.played * 100) : 0
   };
@@ -4202,7 +4300,7 @@ function renderPuzzleUserStats() {
       </div>
     </article>`;
   };
-  root.innerHTML = `<div class="puzzle-user-stats-head"><div><span class="eyebrow">TES STATISTIQUES D'ÉNIGMES</span><h2>Tes performances, séparément pour chaque défi.</h2></div><span class="pz-stats-saved"><i class="fa-solid fa-cloud-arrow-up"></i> Enregistrées sur cet appareil</span></div>
+  root.innerHTML = `<div class="puzzle-user-stats-head"><div><span class="eyebrow">TES STATISTIQUES D'ÉNIGMES</span><h2>Tes performances, séparément pour chaque défi.</h2></div><span class="pz-stats-saved"><i class="fa-solid fa-cloud"></i> ${puzzleCloudStatus === 'cloud' ? 'Synchronisées avec ton compte' : puzzleCloudStatus === 'pending' ? 'En attente de synchronisation' : 'Enregistrées sur cet appareil'}</span></div>
     <div class="puzzle-stat-cards">
       ${sideCard('lichess', 'lichess', 'Puzzle du jour · Lichess', 'fa-puzzle-piece', li)}
       ${sideCard('chesscom', 'chesscom', 'Problème du jour · Chess.com', 'fa-chess-board', cc)}
@@ -4400,10 +4498,19 @@ async function playPuzzleMove(from, to, promotion = '') {
     m.message = 'À toi de jouer : poursuis la combinaison.'; renderPuzzleModal();
   }, 520);
 }
+function awardPuzzleLearningXP(amount = 10) {
+  let progress = {}; try { progress = JSON.parse(localStorage.getItem('chessanalyx-learning-progress-v1') || '{}'); } catch {}
+  progress = recordLearningActivity(progress, { amount, reason: 'puzzle' });
+  try { localStorage.setItem('chessanalyx-learning-progress-v1', JSON.stringify(progress)); } catch {}
+  window.dispatchEvent(new CustomEvent('chessanalyx:progress', { detail: { ...progress, amount, reason: 'puzzle' } }));
+  const level = Math.floor(progress.xp / 250) + 1;
+  if ($('#play-xp')) $('#play-xp').textContent = `${progress.xp} XP · Niveau ${level}`;
+  if ($('#learn-xp')) $('#learn-xp').textContent = `${progress.xp} XP`;
+}
 function markPuzzleSolved(m) {
   m.status = 'solved'; m.auto = false; m.selected = null; m.targets = []; m.hint = null;
   m.message = m.attempts === 0 ? 'Énigme résolue sans erreur ! Tactique maîtrisée.' : 'Énigme résolue ! Rejoue-la pour ancrer le motif.';
-  if (!puzzleState.solved.has(m.p.i)) { puzzleState.solved.add(m.p.i); saveSolvedPuzzles(puzzleState.solved); }
+  if (!puzzleState.solved.has(m.p.i)) { puzzleState.solved.add(m.p.i); saveSolvedPuzzles(puzzleState.solved); awardPuzzleLearningXP(10); }
   recordPuzzleResult(m, true);
   playMoveSound('end');
   renderPuzzleModal(); renderPuzzleList(); renderPuzzleDaily();

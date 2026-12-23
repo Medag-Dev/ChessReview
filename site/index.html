@@ -107,7 +107,7 @@
         </form>
         <button id="forgot-password" class="text-button forgot-button" type="button">Mot de passe oublié ?</button>
         <p class="auth-switch"><span id="switch-copy">Tu n'as pas encore de compte ?</span> <button id="auth-switch" class="text-button" type="button">Créer un compte</button></p>
-        <div class="auth-trust"><span><i class="fa-solid fa-lock"></i> Paiement sécurisé Maketou</span><span><i class="fa-solid fa-gift"></i> 7 jours d'essai gratuit</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
+        <div class="auth-trust"><span><i class="fa-solid fa-lock"></i> Paiement sécurisé Maketou</span><span><i class="fa-solid fa-crown"></i> Offres Basic et Premium</span><span><i class="fa-solid fa-shield-halved"></i> Sans engagement</span></div>
         <p class="auth-legal">En continuant, tu acceptes les conditions d'utilisation et la politique de confidentialité de ChessAnalyx.</p>
       </div>
     </section>
@@ -120,6 +120,8 @@
       <div class="workspace-label">ESPACE PERSONNEL</div>
       <nav class="main-nav" aria-label="Navigation principale">
         <button class="nav-item active" data-page="dashboard"><span class="nav-icon"><i class="fa-solid fa-table-cells-large"></i></span> Vue d'ensemble</button>
+        <button class="nav-item" data-page="play"><span class="nav-icon"><i class="fa-solid fa-chess-knight"></i></span> Jouer</button>
+        <button class="nav-item" data-page="learn"><span class="nav-icon"><i class="fa-solid fa-graduation-cap"></i></span> Apprendre</button>
         <button class="nav-item" data-page="games"><span class="nav-icon"><i class="fa-solid fa-chess-board"></i></span> Mes parties <span class="nav-count" id="games-count">…</span></button>
         <button class="nav-item" data-page="analysis"><span class="nav-icon"><i class="fa-solid fa-magnifying-glass-chart"></i></span> Analyse</button>
         <button class="nav-item" data-page="puzzles"><span class="nav-icon"><i class="fa-solid fa-puzzle-piece"></i></span> Énigmes <span class="nav-count nav-count-soft" id="puzzles-count">…</span></button>
@@ -153,7 +155,7 @@
             </button>
             <div id="profile-menu" class="profile-menu hidden" role="menu"></div>
           </div>
-          <button id="plan-pill" type="button" class="plan-pill hidden" data-plan="trial"></button>
+          <button id="plan-pill" type="button" class="plan-pill hidden" data-plan="expired"></button>
           <button id="theme-toggle" class="icon-button" title="Changer le thème" aria-label="Changer le thème"><i class="fa-regular fa-moon"></i></button>
           <div class="top-avatar" id="top-avatar">C</div>
         </div>
@@ -202,6 +204,8 @@
               </div>
               <div class="dashboard-quick-links">
                 <button type="button" class="quick-link-card" data-page="puzzles"><i class="fa-solid fa-puzzle-piece"></i><span><b>Énigme du jour</b><small>Progresse tactiquement</small></span></button>
+                <button type="button" class="quick-link-card" data-page="play"><i class="fa-solid fa-chess-knight"></i><span><b>Jouer une partie</b><small>Stockfish ou deux joueurs</small></span></button>
+                <button type="button" class="quick-link-card" data-page="learn"><i class="fa-solid fa-graduation-cap"></i><span><b>Apprendre</b><small>Découvre les ouvertures</small></span></button>
                 <button type="button" class="quick-link-card" data-page="pgn"><i class="fa-solid fa-file-lines"></i><span><b>Lecteur PGN</b><small>Ouvre un PGN ou crée une vidéo</small></span></button>
                 <button type="button" class="quick-link-card" data-open-chat><i class="fa-solid fa-comments"></i><span><b>Une question ?</b><small>Écris à l'équipe ChessAnalyx</small></span></button>
               </div>
@@ -235,7 +239,7 @@
         <!-- ============ Énigmes ============ -->
         <section id="page-puzzles" class="page">
           <div class="page-intro">
-            <div><div class="eyebrow">ENTRAÎNEMENT TACTIQUE QUOTIDIEN</div><h1>Énigmes<span class="heading-period">.</span></h1><p>Une bibliothèque enrichie chaque jour depuis les puzzles Chess.com et Lichess : commence par l'énigme du jour, puis classe les puzzles du plus facile au plus difficile.</p></div>
+            <div><div class="eyebrow">ENTRAÎNEMENT TACTIQUE QUOTIDIEN</div><h1>Énigmes<span class="heading-period">.</span></h1><p>200 énigmes réelles renouvelées chaque jour depuis le catalogue Lichess CC0, complétées par les défis quotidiens disponibles de Chess.com. Entraîne-toi à ton rythme, du plus facile au plus difficile.</p></div>
             <button class="button button-primary" id="puzzle-random" type="button"><i class="fa-solid fa-shuffle"></i> Énigme au hasard</button>
           </div>
           <div class="puzzle-hero-grid">
@@ -291,6 +295,45 @@
             <div class="pgn-actions"><label class="button button-outline pgn-file"><i class="fa-solid fa-upload"></i> Charger un fichier<input id="pgn-file" type="file" accept=".pgn,.txt" hidden></label><button id="pgn-open" class="button button-primary" type="button"><i class="fa-solid fa-magnifying-glass-chart"></i> Ouvrir dans l'analyse</button></div>
             <section class="video-export-hero"><div class="video-export-copy"><span class="video-kicker"><i class="fa-solid fa-crown"></i> EXCLUSIVITÉ PREMIUM</span><h2>Transforme tes parties en vidéos MP4.</h2><p>Un échiquier animé, les pièces officielles de l'analyse, ton thème d'échiquier et une vidéo prête à partager de la première à la dernière position. Exporte aussi tes parties depuis ta bibliothèque.</p><button class="button button-primary" id="pgn-video-export" type="button"><i class="fa-solid fa-film"></i> Créer ma vidéo MP4</button><small>Fonction Premium · conversion vidéo chargée uniquement au lancement.</small></div><div class="video-preview-art" aria-hidden="true"><div class="video-preview-board"><span class="vp-dark"><img src="images/pieces/br.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bn.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bb.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bq.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bk.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bb.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bn.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/br.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span class="vp-dark"><img src="images/pieces/bp.svg" alt="" /></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wp.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wr.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wn.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wb.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wq.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wk.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wb.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wn.svg" alt="" /></span><span class="vp-light"><img src="images/pieces/wr.svg" alt="" /></span></div><span class="video-preview-tag"><i class="fa-solid fa-circle-play"></i> PGN TO VIDEO</span></div></section>
           </div></div>
+        </section>
+
+        <!-- ============ Jouer ============ -->
+        <section id="page-play" class="page">
+          <div class="page-intro"><div><div class="eyebrow">ENTRAÎNEMENT & PARTIES</div><h1>Jouer<span class="heading-period">.</span></h1><p>Affronte Stockfish ou joue une partie locale à deux sur le même appareil.</p></div><div class="play-xp-pill" id="play-xp">0 XP · Niveau 1</div></div>
+          <div id="play-workspace" class="play-layout">
+            <section class="panel play-board-panel">
+              <div class="play-player-row"><span class="play-player-avatar">♚</span><span><b id="play-bot-name">Adversaire Stockfish</b><small>Noirs</small></span><strong class="play-clock" id="play-clock-black">5:00</strong></div>
+              <div id="play-board" class="play-board" aria-label="Échiquier interactif"></div>
+              <div class="play-player-row"><span class="play-player-avatar">♔</span><span><b>Toi / Joueur blanc</b><small>Blancs</small></span><strong class="play-clock" id="play-clock-white">5:00</strong></div>
+              <div class="play-status" id="play-status" aria-live="polite">Au tour des Blancs.</div>
+              <div class="play-controls"><button class="button button-outline" id="play-undo" type="button"><i class="fa-solid fa-rotate-left"></i> Annuler</button><button class="button button-outline" id="play-flip" type="button"><i class="fa-solid fa-rotate"></i> Retourner</button><button class="button button-outline" id="play-resign" type="button">Abandonner</button><button class="button button-primary" id="play-new" type="button"><i class="fa-solid fa-plus"></i> Nouvelle partie</button></div>
+            </section>
+            <aside class="panel play-side-panel"><div class="panel-heading"><div><h2>Paramètres de partie</h2><p>Choisis ton adversaire et ta cadence.</p></div></div>
+              <label class="play-field">Mode<select id="play-mode"><option value="bot">Contre Stockfish</option><option value="local">Deux joueurs sur cet appareil</option><option value="online">Multijoueur en ligne</option></select></label>
+              <div id="play-bot-settings"><label class="play-field">Adversaire<select id="play-bot-select"></select></label><p class="play-muted">1 000 profils générés avec des niveaux Elo, styles et paramètres de moteur différents. Le choix d'une variante reste soumis aux lignes légales de Stockfish.</p><label class="play-field">Couleur<select id="play-color"><option value="white">Jouer les Blancs</option><option value="black">Jouer les Noirs</option></select></label></div>
+              <div id="play-online-controls" class="hidden">
+                <p class="play-muted">Crée une salle privée puis partage son code à ton adversaire. Les coups sont validés côté serveur et synchronisés en direct.</p>
+                <button class="button button-primary" id="play-create-room" type="button">Créer une partie privée</button>
+                <label class="play-field">Code d'invitation<input id="play-room-code" maxlength="6" autocomplete="off" placeholder="ABC123"></label>
+                <button class="button button-outline" id="play-join-room" type="button">Rejoindre la partie</button>
+                <div id="play-room-status" class="play-status" aria-live="polite">Aucune salle active.</div>
+                <button class="button button-outline hidden" id="play-copy-room" type="button">Copier le code</button>
+              </div>
+              <label class="play-field">Cadence<select id="play-time"><option value="1">Bullet · 1 min</option><option value="3">Blitz · 3 min</option><option value="5" selected>Blitz · 5 min</option><option value="10">Rapid · 10 min</option><option value="15">Rapid · 15 min</option><option value="30">Classique · 30 min</option></select></label>
+              <label class="play-field">Incrément<select id="play-increment"><option value="0">Sans incrément</option><option value="2">+2 secondes</option><option value="5">+5 secondes</option><option value="10">+10 secondes</option></select></label>
+              <div class="play-moves-head"><h3>Coups joués</h3><button class="text-button" id="play-export" type="button">Exporter PGN</button></div><div id="play-moves" class="play-moves"><p class="play-muted">Les coups joués apparaîtront ici.</p></div>
+              <section id="play-room-chat" class="play-room-chat hidden"><div class="play-moves-head"><h3>Chat de la partie</h3><span class="play-muted">Joueurs uniquement</span></div><div id="play-chat-messages" class="play-chat-messages" aria-live="polite"><p class="play-muted">Les messages apparaîtront ici.</p></div><form id="play-chat-form" class="play-chat-form"><input id="play-chat-input" maxlength="500" placeholder="Écris un message…" autocomplete="off"><button class="button button-primary" type="submit" aria-label="Envoyer"><i class="fa-solid fa-paper-plane"></i></button></form></section>
+            </aside>
+          </div>
+        </section>
+
+        <!-- ============ Apprendre ============ -->
+        <section id="page-learn" class="page">
+          <div class="page-intro"><div><div class="eyebrow">PARCOURS D'APPRENTISSAGE</div><h1>Apprendre<span class="heading-period">.</span></h1><p>Découvre des ouvertures classiques, rejoue leurs coups et comprends les idées derrière chaque position.</p></div><div class="play-xp-pill" id="learn-xp">0 XP</div></div>
+          <div id="learn-workspace" class="learn-layout">
+            <aside class="panel learn-catalog-panel"><div class="panel-heading"><div><h2>Bibliothèque d'ouvertures</h2><p>12 parcours guidés avec questions de révision.</p></div></div><div id="learn-catalog" class="learn-catalog"></div></aside>
+            <section class="panel learn-lesson-panel"><div class="learn-lesson-head"><div><span class="eyebrow" id="learn-eco">C50 · DÉBUTANT</span><h2 id="learn-title">Partie italienne</h2></div><span class="learn-step" id="learn-counter">0 / 12 demi-coups</span></div><div class="learn-board" id="learn-board" aria-label="Échiquier de démonstration"></div><div class="learn-lesson-info"><strong>Idée stratégique</strong><p id="learn-goal"></p><p id="learn-explanation"></p></div><section class="learn-quiz" id="learn-quiz" aria-label="Question de révision"></section><div id="learn-moves" class="learn-moves"></div><div class="learn-controls"><button class="button button-outline" id="learn-reset" type="button">Recommencer</button><button class="button button-outline" id="learn-prev" type="button">Précédent</button><button class="button button-primary" id="learn-next" type="button">Coup suivant <i class="fa-solid fa-arrow-right"></i></button></div></section>
+          </div>
         </section>
 
         <!-- ============ Bibliothèque ============ -->
@@ -415,6 +458,13 @@
         <!-- ============ Statistiques ============ -->
         <section id="page-stats" class="page">
           <div class="page-intro"><div><div class="eyebrow">MESURE TA PROGRESSION</div><h1>Statistiques<span class="heading-period">.</span></h1><p>Indicateurs exacts calculés sur l'ensemble de ton historique, complétés par les coups brillants de tes parties analysées.</p></div></div>
+          <section class="panel learning-progress-card">
+            <div class="panel-heading"><div><h2>Progression ChessAnalyx</h2><p>Ton expérience gagnée dans les parties, les énigmes et les leçons.</p></div><span class="play-xp-pill" id="stats-learning-level">Niveau 1</span></div>
+            <div class="learning-progress-main"><strong id="stats-learning-xp">0 XP</strong><span id="stats-learning-next">250 XP avant le niveau suivant</span></div>
+            <div class="learning-progress-track"><i id="stats-learning-fill"></i></div>
+            <div class="learning-progress-meta"><span><i class="fa-solid fa-fire"></i> Série : <b id="stats-learning-streak">0</b> jour(s)</span><span><i class="fa-solid fa-medal"></i> <b id="stats-learning-badges">0 badges</b></span><span><i class="fa-solid fa-graduation-cap"></i> Leçons : <b id="stats-learning-lessons">0</b></span><span><i class="fa-solid fa-puzzle-piece"></i> Puzzles : <b id="stats-learning-puzzles">0</b></span></div>
+            <div class="learning-progress-actions"><button class="button button-outline" type="button" data-page="learn">Continuer à apprendre</button><button class="button button-primary" type="button" data-page="play">Jouer maintenant</button></div>
+          </section>
           <div class="stats-grid stats-grid-wide">
             <article class="metric-card"><div class="metric-top"><span>Parties jouées</span><span class="metric-icon"><i class="fa-solid fa-chess-king"></i></span></div><strong id="stats-total">0</strong><small>Total exact de la bibliothèque</small></article>
             <article class="metric-card"><div class="metric-top"><span>Taux de victoire</span><span class="metric-icon green"><i class="fa-solid fa-chart-line"></i></span></div><strong id="stats-rate">0 %</strong><small>Sur les parties terminées</small></article>
@@ -508,6 +558,13 @@
       </div>
     </section>
   </div>
+  <nav class="mobile-tabbar" id="mobile-tabbar" aria-label="Navigation mobile">
+    <button type="button" data-page="dashboard"><i class="fa-solid fa-house"></i><span>Accueil</span></button>
+    <button type="button" data-page="learn"><i class="fa-solid fa-graduation-cap"></i><span>Apprendre</span></button>
+    <button type="button" data-page="play"><i class="fa-solid fa-chess-knight"></i><span>Jouer</span></button>
+    <button type="button" data-page="stats"><i class="fa-solid fa-chart-line"></i><span>Progression</span></button>
+    <button type="button" data-page="settings"><i class="fa-solid fa-user"></i><span>Profil</span></button>
+  </nav>
   <script type="module" src="script.js"></script>
 <script type="module" src="support-widget.js"></script>
 <script type="module" src="sounds.js"></script>

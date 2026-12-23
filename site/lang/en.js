@@ -119,7 +119,7 @@ export default {
     "Tous les emplacements de profil sont occupés. Retire un profil avant d'en ajouter un autre.": "All profile slots are used. Remove a profile before adding another one.",
     "Ton studio d'analyse commence ici.": "Your analysis studio starts here.",
     // ----- Plans -----
-    "Essai gratuit": "Free trial", "Basic": "Basic", "Premium": "Premium", "Abonnement expiré": "Subscription expired", "Aucun abonnement": "No subscription", "Choisis un abonnement pour commencer": "Choose a plan to get started", "Abonnements Basic et Premium": "Basic and Premium plans", "Ton essai gratuit est terminé": "Your free trial has ended",
+    "Basic": "Basic", "Premium": "Premium", "Abonnement expiré": "Subscription expired", "Aucun abonnement": "No subscription", "Choisis un abonnement pour commencer": "Choose a plan to get started", "Abonnements Basic et Premium": "Basic and Premium plans", "Un abonnement est nécessaire": "A subscription is required", "Aucun abonnement actif": "No active subscription", "Accès sécurisé après paiement": "Secure access after payment",
     "Choisis une offre pour continuer à utiliser ChessAnalyx. Tes profils et tes parties sont conservés.": "Choose a plan to keep using ChessAnalyx. Your profiles and games are kept safe.",
     "Choisis ton offre": "Choose your plan", "Choisir Basic": "Choose Basic", "Choisir Premium": "Choose Premium", "Passer à Premium": "Upgrade to Premium", "Voir les offres": "See plans",
     "J'ai déjà payé — actualiser": "I already paid — refresh", "Vérification…": "Checking…", "Offre actuelle": "Current plan", "Profils utilisés": "Profiles used", "Temps restant": "Time left",
@@ -176,7 +176,7 @@ export default {
     "Fonctionnalités ChessAnalyx": "ChessAnalyx features",
     "Énigmes du jour": "Daily puzzles",
     "Paiement sécurisé Maketou": "Secure payment via Maketou",
-    "Abonnements Basic et Premium": "7-day free trial",
+    "Abonnements Basic et Premium": "Basic and Premium plans",
     "Sans engagement": "No commitment",
     "Énigmes": "Puzzles",
     "Messages": "Messages",
@@ -461,7 +461,6 @@ export default {
     "Ton studio d'analyse,": "Your analysis studio,",
     "à ta façon.": "your way.",
     "Quelques choix rapides pour que chaque partie, chaque échiquier et chaque e-mail te ressemble.": "A few quick choices so every game, every board and every email feels like yours.",
-    "Essai gratuit 7 jours": "7-day free trial",
     "Bienvenue sur ChessAnalyx.": "Welcome to ChessAnalyx.",
     "Ton espace est prêt. En moins d'une minute, choisissons ensemble la langue, le thème et ton échiquier.": "Your space is ready. In less than a minute, let's choose your language, theme and board together.",
     "Analyse Chess.com & Lichess": "Chess.com & Lichess analysis",
@@ -642,7 +641,6 @@ export default {
     [/^(.+) est une imprécision$/, "$1 is an inaccuracy"], [/^(.+) est une erreur$/, "$1 is a mistake"], [/^(.+) est une occasion manquée$/, "$1 is a miss"],
     [/^(.+) est une gaffe$/, "$1 is a blunder"], [/^(.+) est un coup forcé$/, "$1 is a forced move"],
     [/^Meilleur coup : (.+)$/, "Best move: $1"], [/^Profils? \((\d+) ?\/ ?(\d+)\)$/, "Profiles ($1/$2)"], [/^(\d+) ?\/ ?(\d+) profils$/, "$1/$2 profiles"],
-    [/^Essai gratuit · (.+) restant(?:es?)?$/, "Free trial · $1 left"], [/^Essai gratuit · (.+) restants?$/, "Free trial · $1 left"],
     [/^Pièces « (.+) » sélectionnées\.$/, "$1 pieces selected."]
   ]
 };

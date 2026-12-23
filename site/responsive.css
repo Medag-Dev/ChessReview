@@ -93,3 +93,30 @@ body.is-syncing .sync-label { display: inline-flex !important; align-items: cent
 .billing-toggle button.on { background: var(--accent, #8cc77d); color: #0b120c; }
 .plan-price small { font-size: 13px; font-weight: 600; opacity: .75; }
 .plan-note { font-size: 12px; color: var(--muted); margin-top: 2px; }
+@media(max-width:760px){.play-layout,.learn-layout{grid-template-columns:minmax(0,1fr)}.play-board-panel,.play-side-panel,.learn-catalog-panel,.learn-lesson-panel{padding:12px}.play-board{width:100%;border-width:3px}.play-piece{font-size:clamp(26px,9vw,46px)}.learn-board{width:100%;border-width:3px}.mobile-tabbar{position:fixed;display:grid;grid-template-columns:repeat(5,1fr);left:0;right:0;bottom:0;z-index:950;padding:7px 6px max(7px,env(safe-area-inset-bottom));background:color-mix(in srgb,var(--panel) 94%,transparent);border-top:1px solid var(--border);backdrop-filter:blur(16px)}.mobile-tabbar button{display:grid;justify-items:center;gap:4px;border:0;background:transparent;color:var(--muted);font-size:10px;padding:5px 1px}.mobile-tabbar button i{font-size:17px}.mobile-tabbar button.active{color:var(--accent)}.page-container{padding-bottom:calc(82px + env(safe-area-inset-bottom))}.play-controls .button{flex:1 1 42%}.learn-lesson-head{align-items:flex-start;flex-direction:column}.learn-controls button{flex:1}}
+.mobile-tabbar[hidden]{display:none!important}
+
+/* Parcours pédagogiques et échiquier tactile mobile */
+.learn-quiz{margin:14px 0;padding:15px;border:1px solid var(--border);border-radius:12px;background:var(--panel2)}
+.learn-quiz-head{display:flex;justify-content:space-between;gap:12px;align-items:center;color:var(--text)}
+.learn-quiz-head span{font-size:11px;font-weight:800;color:var(--accent)}
+.learn-quiz>p{margin:10px 0;color:var(--text);font-weight:650}
+.learn-quiz-options{display:grid;gap:7px}
+.learn-quiz-option{padding:10px 12px;text-align:left;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.learn-quiz-option:disabled{opacity:1;cursor:default}
+.learn-quiz-option.correct{border-color:#4da66a;background:#4da66a20}
+.learn-quiz-option.incorrect{border-color:#d66b6b;background:#d66b6b18}
+.learn-quiz-feedback{font-size:12px;color:var(--muted);line-height:1.5}
+.learn-quiz-muted{font-size:12px;color:var(--muted)}
+@media(max-width:760px){
+  .play-board{width:min(98%,680px);max-width:98vw;border-width:3px;border-radius:6px;touch-action:pan-y;}
+  .play-square{touch-action:manipulation;}
+  .play-piece{width:88%;height:88%;object-fit:contain;font-size:clamp(30px,10vw,58px);}
+  .learn-board{width:min(98%,500px);max-width:98vw;border-width:3px;border-radius:6px;}
+  .learn-square img{width:88%;height:88%;object-fit:contain}
+  #ca-sound-control{bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}
+  .play-board-panel{padding:9px!important}
+  .play-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .play-controls .button{width:100%;justify-content:center}
+  .learn-quiz{padding:12px}
+}

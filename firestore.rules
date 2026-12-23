@@ -43,10 +43,9 @@ service cloud.firestore {
     function profileLimit() {
       let rawSub = resource.data.get('subscription', {});
       let sub = rawSub is map ? rawSub : {};
-      let trial = resource.data.get('trialStartedAt', null);
       return activePaidSubscription()
         ? (sub.get('plan', '') == 'premium' ? 20 : 10)
-        : (trial == null || (trial is timestamp && request.time < trial + duration.value(7, 'd')) ? 2 : 0);
+        : 0;
     }
 
     match /users/{userId} {
@@ -56,23 +55,87 @@ service cloud.firestore {
         && !('subscription' in request.resource.data)
         && (!('email' in request.resource.data) || request.resource.data.email == request.auth.token.email)
         && request.resource.data.get('createdAt', null) == request.time
-        && request.resource.data.get('trialStartedAt', request.time) == request.time
-        && profileCount(request.resource.data.get('accounts', {})) <= 2;
+        && profileCount(request.resource.data.get('accounts', {})) == 0;
       allow update: if isOwner(userId)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'createdAt', 'email'])
-        // La date de début d'essai s'écrit une seule fois, à l'heure du serveur.
-        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['trialStartedAt'])
-          || (!('trialStartedAt' in resource.data) && request.resource.data.trialStartedAt == request.time))
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscription', 'createdAt', 'email', 'trialStartedAt'])
         && (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['accounts'])
           || profileCount(request.resource.data.get('accounts', {})) <= profileLimit()
           || profileCount(request.resource.data.get('accounts', {})) <= profileCount(resource.data.get('accounts', {}))
         );
-      // Empêche de supprimer le document utilisateur pour recréer un essai gratuit.
+      // Empêche de supprimer le document utilisateur pour contourner le contrôle d'abonnement.
       allow delete: if false;
+
+      // Progression des énigmes : un document agrégé par utilisateur, jamais partagé.
+      // Les statistiques sont des données de progression non financières ; l'abonnement reste serveur-only.
+      // XP et parcours pédagogiques : synchronisés par compte, sans droits sur l'abonnement.
+      match /learningProgress/{progressId} {
+        allow read: if isOwner(userId) && progressId == 'state';
+        allow create, update: if isOwner(userId)
+          && progressId == 'state'
+          && request.resource.data.keys().hasOnly(['xp', 'gamesPlayed', 'puzzlesSolved', 'dailyStreak', 'lastActiveDate', 'lessons', 'badges', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['xp', 'gamesPlayed', 'puzzlesSolved', 'dailyStreak', 'lastActiveDate', 'lessons', 'badges', 'updatedAt'])
+          && request.resource.data.xp is int && request.resource.data.xp >= 0 && request.resource.data.xp <= 100000000
+          && request.resource.data.gamesPlayed is int && request.resource.data.gamesPlayed >= 0 && request.resource.data.gamesPlayed <= 10000000
+          && request.resource.data.puzzlesSolved is int && request.resource.data.puzzlesSolved >= 0 && request.resource.data.puzzlesSolved <= 10000000
+          && request.resource.data.dailyStreak is int && request.resource.data.dailyStreak >= 0 && request.resource.data.dailyStreak <= 100000
+          && request.resource.data.lastActiveDate is string && request.resource.data.lastActiveDate.size() <= 10
+          && request.resource.data.lessons is list && request.resource.data.lessons.size() <= 100
+          && request.resource.data.badges is list && request.resource.data.badges.size() <= 30
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /puzzleProgress/{progressId} {
+        function validDailySide(side) {
+          return side is map
+            && side.get('played', 0) is int && side.get('played', 0) >= 0 && side.get('played', 0) <= 10000000
+            && side.get('solved', 0) is int && side.get('solved', 0) >= 0 && side.get('solved', 0) <= 10000000
+            && side.get('streak', 0) is int && side.get('streak', 0) >= 0 && side.get('streak', 0) <= 100000
+            && side.get('best', 0) is int && side.get('best', 0) >= 0 && side.get('best', 0) <= 100000
+            && side.get('history', []) is list && side.get('history', []).size() <= 1000;
+        }
+        function validTraining(training) {
+          return training is map
+            && training.get('played', 0) is int && training.get('played', 0) >= 0
+            && training.get('solved', 0) is int && training.get('solved', 0) >= 0
+            && training.get('wrong', 0) is int && training.get('wrong', 0) >= 0
+            && training.get('history', []) is list && training.get('history', []).size() <= 80;
+        }
+        allow read: if isOwner(userId) && progressId == 'state';
+        allow create, update: if isOwner(userId)
+          && progressId == 'state'
+          && request.resource.data.keys().hasOnly(['stats', 'solved', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['stats', 'solved', 'updatedAt'])
+          && request.resource.data.stats is map
+          && request.resource.data.solved is list
+          && request.resource.data.solved.size() <= 5000
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.stats.keys().hasOnly(['daily', 'training'])
+          && request.resource.data.stats.daily is map
+          && request.resource.data.stats.daily.keys().hasOnly(['lichess', 'chesscom'])
+          && validDailySide(request.resource.data.stats.daily.get('lichess', {}))
+          && validDailySide(request.resource.data.stats.daily.get('chesscom', {}))
+          && validTraining(request.resource.data.stats.training);
+        allow delete: if false;
+      }
 
       match /games/{gameId} {
         allow read, create, update, delete: if isOwner(userId);
+      }
+    }
+
+    // Les salles multijoueur sont écrites exclusivement par la fonction Netlify (Admin SDK),
+    // qui vérifie l'abonnement, le participant, le tour et la légalité de chaque coup avec chess.js.
+    match /publicGames/{code} {
+      allow read: if request.auth != null
+        && (resource.data.whiteUid == request.auth.uid || resource.data.blackUid == request.auth.uid);
+      allow create, update, delete: if false;
+      match /messages/{messageId} {
+        allow read: if request.auth != null
+          && (get(/databases/$(database)/documents/publicGames/$(code)).data.whiteUid == request.auth.uid
+            || get(/databases/$(database)/documents/publicGames/$(code)).data.blackUid == request.auth.uid);
+        allow create, update, delete: if false;
       }
     }
 

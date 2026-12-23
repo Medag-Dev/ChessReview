@@ -65,9 +65,35 @@ Le convertisseur rend l'échiquier localement, puis charge FFmpeg WebAssembly à
 ## 6 bis. Nouveautés ChessAnalyx (décembre 2026)
 - **Jeux de pièces** : 5 styles locaux (Classique, Tournoi, Staunton 3D par défaut, Néo, Néon) choisis à la connexion, à l'onboarding ou dans Paramètres ; le même style est utilisé dans la vidéo MP4. Aucune ressource CDN pour les pièces.
 - **Scène 3D** : Three.js est embarqué dans `site/vendor/three/` (aucune configuration) ; repli automatique en CSS 2.5D sans WebGL.
-- **Énigmes** : la fonction `puzzles-daily` alimente chaque jour la bibliothèque (Lichess + Chess.com) ; le site bascule sur un défi local quotidien si la fonction est indisponible. Les statistiques « Puzzle du jour · Lichess », « Problème du jour · Chess.com » et « Entraînement libre » sont suivies séparément sur l'appareil.
+- **Énigmes** : la fonction `puzzles-daily` alimente chaque jour jusqu'à 200 puzzles de la base Lichess CC0 en rotation, plus les défis quotidiens disponibles de Chess.com ; le site bascule sur un défi local quotidien si la fonction est indisponible. Les statistiques « Puzzle du jour · Lichess », « Problème du jour · Chess.com » et « Entraînement libre » sont suivies séparément sur l'appareil.
 - **E-mails** : aperçus statiques FR/EN dans `email-previews/` (générés depuis `netlify/lib/mailer.mjs`). Aucune commande de consentement n’est affichée dans les paramètres de cette version. Le statut interne d’autorisation et les désinscriptions restent toutefois appliqués côté serveur pour les campagnes promotionnelles ; les e-mails transactionnels essentiels ne dépendent pas de ce statut.
 - **Paiement** : page `/payment` restylée ; aucune variable supplémentaire n'est nécessaire par rapport à la section 2.
 
 ## Moteur d'analyse
 Le moteur prioritaire est Stockfish.js 18 Lite (chargé depuis le CDN officiel de la distribution npm), puis Stockfish 19 Lite local et Stockfish 16 NNUE en secours. Chess.com indique utiliser Stockfish 18 côté serveur avec NNUE complet pour Game Review/Cloud Analysis, tandis que l'analyse locale navigateur utilise une variante Lite. ChessAnalyx n'utilise pas les serveurs privés de Chess.com et ne prétend donc pas reproduire exactement leur configuration serveur. Le temps de recherche local a été réduit et les évaluations de positions sont mises en cache dans IndexedDB.
+
+## 7. Jouer, apprendre et multijoueur (nouvelle version)
+- La section **Jouer** contient Stockfish, les parties locales à deux et le mode en ligne.
+- La section **Apprendre** contient douze parcours d'ouverture avec relecture des coups, explications et questions de révision.
+- La navigation mobile affiche Accueil, Apprendre, Jouer, Progression et Profil.
+- Les XP, niveaux, série quotidienne, compteurs et badges de base sont conservés localement puis synchronisés dans `users/{uid}/learningProgress/state`. Les sons de progression peuvent être coupés et leur volume réglé depuis le contrôle sonore.
+- Le multijoueur en ligne utilise `netlify/functions/multiplayer.mjs` et les documents Firestore `publicGames/{code}`. Les écritures client sur ces salles sont volontairement interdites : le serveur valide les coups.
+
+### Mise en service du multijoueur
+1. Vérifie que `FIREBASE_SERVICE_ACCOUNT_JSON` est correctement configurée dans Netlify (compte de service du même projet Firebase que l'authentification du site).
+2. Déploie les règles : `firebase deploy --only firestore:rules`.
+3. Redéploie le site et les Netlify Functions.
+4. Connecte deux comptes Firebase ayant chacun un abonnement Basic ou Premium actif.
+5. Sur le premier compte, ouvre **Jouer > Multijoueur en ligne > Créer une partie privée** puis partage le code.
+6. Sur le second compte, saisis le code et choisis **Rejoindre la partie**.
+7. Vérifie les coups alternés, les horloges, l'abandon et la reconnexion avec le même code.
+
+Les parties en ligne et le chat privé de partie sont réservés aux abonnements actifs avec expiration valide. La fonction vérifie le jeton Firebase, l'abonnement et les coups côté serveur ; les messages sont accessibles uniquement aux deux participants. Un heartbeat actualise la présence en ligne/hors ligne. Ne rends jamais les règles `publicGames` accessibles en écriture au navigateur.
+
+### Limites à ne pas masquer
+- Les profils bots ont des paramètres distincts, mais ce ne sont pas 1 000 moteurs indépendants ; leur Elo est indicatif.
+- Les douze leçons sont des introductions d'ouvertures, pas une encyclopédie complète ni un cours avancé certifié.
+- Les XP/niveaux, série quotidienne, badges de base et questions de révision sont intégrés ; les objectifs quotidiens configurables et le système de maîtrise avancé restent à développer.
+- Le flux quotidien sélectionne jusqu'à 200 puzzles existants du corpus Lichess CC0, avec validation serveur ; ce ne sont pas 200 nouvelles compositions créées chaque jour. Le volume dépend des positions qui passent la validation.
+- Le chat privé joueur-joueur et la présence sont intégrés ; l'indicateur de saisie « écrit… » et les notifications push restent à développer.
+- Les horloges serveur et les coups en ligne doivent être testés avec deux vrais comptes après déploiement.
