@@ -1,5 +1,7 @@
-import { Chess } from 'https://esm.sh/chess.js@1.4.0';
+import { Chess } from './vendor/chess.js';
 import { BOT_PROFILES } from './bot-profiles.mjs';
+import { renderBotGallery } from './bots-ui.mjs';
+const FEATURED = Array.from({ length: 12 }, (_, i) => BOT_PROFILES[i * 90 + (i % 5)]);
 import { recordLearningActivity } from './progress-utils.mjs';
 import { getAuth } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import { getFirestore, doc, collection, query, orderBy, limit, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
@@ -78,7 +80,7 @@ export function initPlayPage() {
   root.dataset.ready = '1';
   const game = new Chess();
   const engine = new BotEngine();
-  const state = { game, mode: 'bot', bot: BOT_PROFILES[421], playerSide: 'w', botSide: 'b', selected: null, flipped: false, clock: 300, remaining: { w: 300, b: 300 }, increment: 0, running: false, timer: null, lastTick: 0, thinking: false, over: false, history: [], started: false, roomCode: null, roomData: null, roomUnsub: null, chatUnsub: null, onlineBusy: false, onlineTimer: null, presenceTimer: null, onlineLastMoveAt: 0, onlineBaseClocks: null, onlineFlagClaimed: false };
+  const state = { game, mode: 'bot', bot: FEATURED[0], playerSide: 'w', botSide: 'b', selected: null, flipped: false, clock: 300, remaining: { w: 300, b: 300 }, increment: 0, running: false, timer: null, lastTick: 0, thinking: false, over: false, history: [], started: false, roomCode: null, roomData: null, roomUnsub: null, chatUnsub: null, onlineBusy: false, onlineTimer: null, presenceTimer: null, onlineLastMoveAt: 0, onlineBaseClocks: null, onlineFlagClaimed: false };
   const board = $('#play-board');
   const status = $('#play-status');
   const moveList = $('#play-moves');
@@ -267,8 +269,9 @@ export function initPlayPage() {
   });
   $('#play-chat-form')?.addEventListener('submit', async event => { event.preventDefault(); const input = $('#play-chat-input'), text = input.value.trim(); if (!text || !state.roomCode) return; const button = event.currentTarget.querySelector('button'); button.disabled = true; try { await onlineRequest('send-message', { code: state.roomCode, text }); input.value = ''; } catch (error) { $('#play-room-status').textContent = error.message; } finally { button.disabled = false; input.focus(); } });
   $('#play-copy-room')?.addEventListener('click', async () => { try { await navigator.clipboard.writeText(state.roomCode || ''); $('#play-room-status').textContent = `Code ${state.roomCode} copié.`; } catch { $('#play-room-status').textContent = `Partage ce code : ${state.roomCode}`; } });
-    const select = $('#play-bot-select'); if (select) select.innerHTML = BOT_PROFILES.map(bot => `<option value="${bot.id}">${bot.name} · ${bot.elo} Elo · ${bot.style}</option>`).join('');
+    const select = $('#play-bot-select'); if (select) select.innerHTML = FEATURED.map(bot => `<option value="${bot.id}">${bot.name} · ${bot.elo} Elo · ${bot.style}</option>`).join('');
   select.value = String(state.bot.id); $('#play-bot-name').textContent = `${state.bot.name} · ${state.bot.elo} Elo · ${state.bot.style}`;
+  renderBotGallery(FEATURED, select);
   renderXP(); reset();
   window.addEventListener('pagehide', () => { stopClock(); clearInterval(state.onlineTimer); clearInterval(state.presenceTimer); state.roomUnsub?.(); state.chatUnsub?.(); engine.stop(); }, { once: true });
 }

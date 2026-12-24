@@ -45,6 +45,7 @@
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="responsive.css" />
   <link rel="stylesheet" href="premium.css" />
+  <link rel="stylesheet" href="mobile.css" />
 </head>
 <body>
   <aside class="app-install-notice" id="app-install-notice" aria-live="polite">
@@ -310,7 +311,7 @@
             </section>
             <aside class="panel play-side-panel"><div class="panel-heading"><div><h2>Paramètres de partie</h2><p>Choisis ton adversaire et ta cadence.</p></div></div>
               <label class="play-field">Mode<select id="play-mode"><option value="bot">Contre Stockfish</option><option value="local">Deux joueurs sur cet appareil</option><option value="online">Multijoueur en ligne</option></select></label>
-              <div id="play-bot-settings"><label class="play-field">Adversaire<select id="play-bot-select"></select></label><p class="play-muted">1 000 profils générés avec des niveaux Elo, styles et paramètres de moteur différents. Le choix d'une variante reste soumis aux lignes légales de Stockfish.</p><label class="play-field">Couleur<select id="play-color"><option value="white">Jouer les Blancs</option><option value="black">Jouer les Noirs</option></select></label></div>
+              <div id="play-bot-settings"><label class="play-field">Adversaire<select id="play-bot-select"></select></label><p class="play-muted">Choisis ton adversaire.</p><label class="play-field">Couleur<select id="play-color"><option value="white">Jouer les Blancs</option><option value="black">Jouer les Noirs</option></select></label></div>
               <div id="play-online-controls" class="hidden">
                 <p class="play-muted">Crée une salle privée puis partage son code à ton adversaire. Les coups sont validés côté serveur et synchronisés en direct.</p>
                 <button class="button button-primary" id="play-create-room" type="button">Créer une partie privée</button>
@@ -330,6 +331,7 @@
         <!-- ============ Apprendre ============ -->
         <section id="page-learn" class="page">
           <div class="page-intro"><div><div class="eyebrow">PARCOURS D'APPRENTISSAGE</div><h1>Apprendre<span class="heading-period">.</span></h1><p>Découvre des ouvertures classiques, rejoue leurs coups et comprends les idées derrière chaque position.</p></div><div class="play-xp-pill" id="learn-xp">0 XP</div></div>
+          <div id="learn-path"></div>
           <div id="learn-workspace" class="learn-layout">
             <aside class="panel learn-catalog-panel"><div class="panel-heading"><div><h2>Bibliothèque d'ouvertures</h2><p>12 parcours guidés avec questions de révision.</p></div></div><div id="learn-catalog" class="learn-catalog"></div></aside>
             <section class="panel learn-lesson-panel"><div class="learn-lesson-head"><div><span class="eyebrow" id="learn-eco">C50 · DÉBUTANT</span><h2 id="learn-title">Partie italienne</h2></div><span class="learn-step" id="learn-counter">0 / 12 demi-coups</span></div><div class="learn-board" id="learn-board" aria-label="Échiquier de démonstration"></div><div class="learn-lesson-info"><strong>Idée stratégique</strong><p id="learn-goal"></p><p id="learn-explanation"></p></div><section class="learn-quiz" id="learn-quiz" aria-label="Question de révision"></section><div id="learn-moves" class="learn-moves"></div><div class="learn-controls"><button class="button button-outline" id="learn-reset" type="button">Recommencer</button><button class="button button-outline" id="learn-prev" type="button">Précédent</button><button class="button button-primary" id="learn-next" type="button">Coup suivant <i class="fa-solid fa-arrow-right"></i></button></div></section>

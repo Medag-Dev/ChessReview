@@ -1,10 +1,9 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, updateProfile, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, getDocFromCache, setDoc, collection, getDocs, writeBatch, serverTimestamp, query, orderBy, limit, startAfter, where, increment, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
-import { Chess } from 'https://esm.sh/chess.js@1.4.0';
+import { Chess } from './vendor/chess.js';
 import { initI18n, t, getLang, getLocale, setLang, onLangChange, translateTree } from './lang/i18n.js';
 import { PLANS, PLAN_FEATURES, PLAN_PRICES, TRIAL_DAYS, formatTimeLeft, resolveAccess } from './plans.js';
-import seedPuzzles from './data/puzzles-seed.js';
 import { emptyPuzzleStats, mergePuzzleStats, mergeSolvedPuzzleIds } from './puzzle-progress.mjs';
 import { initPlayPage } from './play.mjs';
 import { initLearnPage } from './learn.mjs';
@@ -4156,6 +4155,7 @@ function saveLivePuzzleCache(puzzles, date) {
 }
 async function initPuzzlesPage() {
   if (!puzzleState.loaded) {
+    const { default: seedPuzzles } = await import('./data/puzzles-seed.js');
     puzzleState.all = seedPuzzles.map(normalizePuzzle).filter(Boolean);
     puzzleState.loaded = true;
     loadLivePuzzleCache();
@@ -4813,7 +4813,7 @@ function bindAdminChatEvents() {
 bindPuzzleEvents(); bindMessageEvents(); bindAdminChatEvents();
 initI18n();
 try { applySettings(); } catch (error) { console.warn('Préférences initiales :', error); }
-initAuthScene3D();
+if (matchMedia('(min-width: 761px) and (prefers-reduced-motion: no-preference)').matches && !navigator.connection?.saveData) initAuthScene3D();
 $$('[data-lang-choice]').forEach(button => button.addEventListener('click', () => setLang(button.dataset.langChoice)));
 onLangChange(code => {
   state.settings.lang = code;

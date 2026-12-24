@@ -1,0 +1,26 @@
+.bot-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:8px 0;max-height:340px;overflow:auto}
+.bot-gallery button{display:grid;justify-items:center;gap:2px;padding:8px 4px;border:2px solid var(--border);border-radius:14px;background:var(--panel);color:var(--text);font:inherit}
+.bot-gallery button.on{border-color:var(--accent);box-shadow:0 3px 0 var(--accent)}.bot-gallery small{font-size:10px;color:var(--muted)}
+#learn-path{max-width:520px;margin:0 auto 24px;color:var(--text)}
+.path-stats{display:flex;justify-content:space-around;padding:12px;border:1px solid var(--border);border-radius:16px;background:var(--panel);font-weight:700}
+.path-review{width:100%;justify-content:center;margin-top:10px}
+.path-track{display:grid;justify-items:center;gap:14px;max-height:56vh;overflow:auto;padding:16px 0}
+.path-node{transform:translateX(var(--x));display:grid;justify-items:center;gap:6px;border:0;background:none;color:var(--text);font:inherit;width:140px}
+.path-node i{display:grid;place-items:center;width:68px;height:62px;border-radius:50%;font-style:normal;font-size:26px;background:var(--panel2);box-shadow:0 6px 0 var(--border)}
+.path-node.done i,.path-node.now i{background:var(--accent);color:#0b120c;box-shadow:0 6px 0 #3f7a3a}.path-node.locked{opacity:.55}
+.path-top{display:flex;align-items:center;gap:10px}.path-top progress{flex:1;height:14px;accent-color:var(--accent)}
+.path-top button{min-width:44px;min-height:44px;border:0;background:none;color:var(--text);font-size:18px}
+.path-board{display:grid;grid-template-columns:repeat(8,1fr);width:100%;aspect-ratio:1;touch-action:manipulation}
+.path-board button{border:0;padding:0;aspect-ratio:1;min-width:0}.path-board .l{background:#ead7bd}.path-board .d{background:#68452f}.path-board .sel{background:#9bd56e}
+.path-board img{width:90%;height:90%}.path-note{min-height:1.5em;font-weight:700}.path-end{text-align:center}.path-end b{font-size:64px}
+@media(max-width:760px){
+  html,body{overflow-x:hidden}
+  *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.12s!important}
+  .page{min-width:0;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+  .page .panel{min-width:0;max-width:100%;box-shadow:none;margin-inline:0}
+  .page-intro{flex-direction:column;align-items:flex-start;gap:8px}
+  .page img,.page canvas,.page video{max-width:100%}
+  input,select,textarea{font-size:16px!important;max-width:100%}
+  table{display:block;overflow-x:auto}
+}
