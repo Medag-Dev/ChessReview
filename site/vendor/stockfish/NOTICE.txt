@@ -1,0 +1,4 @@
+Stockfish.js 19.0.2 (Chess.com / Nathan Rugg) est distribué sous GNU GPL version 3 (voir Copying.txt).
+Les fichiers stockfish-19-lite-single.js et stockfish-19-lite-single.wasm de ce dossier proviennent de la distribution npm officielle :
+https://www.npmjs.com/package/stockfish . Source correspondante : https://github.com/nmrugg/stockfish.js
+Si tu redistribues ou héberges ces fichiers, respecte les obligations de la GPL-3.0.

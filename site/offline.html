@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#0b1711" />
+  <title>Hors connexion — ChessAnalyx</title>
+  <link rel="icon" href="images/favicon-16.png" type="image/png" sizes="16x16" />
+  <link rel="icon" href="images/chessanalyx-mark.svg" type="image/svg+xml" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #eef5ea; background: radial-gradient(900px 600px at 20% 10%, #16301f 0%, transparent 60%), radial-gradient(800px 500px at 90% 90%, #1d3b2a 0%, transparent 55%), #0b1711; }
+    main { width: min(560px, 100%); padding: 40px 32px; text-align: center; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.1); border-radius: 28px; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+    img { width: 72px; height: 72px; border-radius: 20px; box-shadow: 0 14px 30px rgba(0,0,0,.4); }
+    .brand { display: inline-flex; align-items: center; gap: 10px; margin-top: 18px; font-size: 22px; font-weight: 800; letter-spacing: -.3px; }
+    .brand b { color: #8dd8ff; }
+    h1 { margin: 22px 0 10px; font-size: clamp(24px, 5vw, 32px); line-height: 1.15; }
+    p { margin: 0 auto 22px; max-width: 420px; color: #9fb2a5; line-height: 1.7; font-size: 15px; }
+    button { appearance: none; border: 0; cursor: pointer; padding: 14px 26px; border-radius: 14px; font: 700 15px 'Segoe UI', Roboto, Arial, sans-serif; color: #0b1711; background: linear-gradient(135deg, #c8ff7a, #8dd8ff); box-shadow: 0 12px 26px rgba(129,182,76,.28); }
+    small { display: block; margin-top: 18px; color: #7c9083; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="images/chessanalyx-mark.svg" alt="ChessAnalyx" />
+    <div class="brand">chess<b>analyx</b></div>
+    <h1>Tu es hors connexion.</h1>
+    <p>ChessAnalyx a besoin d’Internet pour synchroniser tes parties et analyser tes positions. Ta bibliothèque locale reste intacte : reconnecte-toi puis relance la page.</p>
+    <button type="button" onclick="location.reload()">Réessayer</button>
+    <small>PGN reader · PGN to video · Analyse Chess.com &amp; Lichess</small>
+  </main>
+</body>
+</html>

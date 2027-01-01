@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>ChessAnalyx Extension</title>
+  <style>
+    body { width: 290px; margin: 0; padding: 16px; background: #262421; color: #f5f5f4; font: 13px/1.5 system-ui, sans-serif; }
+    h1 { margin: 0 0 6px; font-size: 16px; color: #81b64c; }
+    p { margin: 0 0 12px; color: #b0ada8; font-size: 12px; }
+    label { display: grid; gap: 5px; font-weight: 700; font-size: 11px; margin-bottom: 10px; }
+    input { padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: #1b1917; color: #fff; font-size: 12px; }
+    button { width: 100%; padding: 10px; border: 0; border-radius: 9px; background: #81b64c; color: #fff; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #4e7826; }
+    button + button { margin-top: 8px; background: #312f2c; box-shadow: none; border: 1px solid rgba(255,255,255,0.12); }
+    #status { margin-top: 8px; font-size: 11px; color: #81b64c; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <h1>ChessAnalyx</h1>
+  <p>Analyse tes parties en un clic depuis Chess.com avec Stockfish et l'export vidéo MP4.</p>
+  <label>URL de votre instance ChessAnalyx
+    <input id="app-url" type="url" placeholder="https://chessanalyx.com/" />
+  </label>
+  <button id="save-url" type="button">Enregistrer l'URL</button>
+  <button id="open-app" type="button">Ouvrir ChessAnalyx</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
