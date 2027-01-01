@@ -105,6 +105,8 @@ export default async req => {
       for (const docSnap of waitingSnap.docs) {
         const candidate = docSnap.data();
         if (candidate.whiteUid === user.uid || candidate.blackUid) continue;
+        // Ignore les joueurs partis (aucun signal depuis 90 s)
+        if (Date.now() - (candidate.whiteSeenAt?.toMillis?.() ?? 0) > 90000) continue;
         const joined = await db.runTransaction(async tx => {
           const snap = await tx.get(docSnap.ref);
           if (!snap.exists) return null;

@@ -1,7 +1,7 @@
 // ChessAnalyx Service Worker — veille, synchronisation en arrière-plan et secours hors-ligne.
-const CACHE = 'chessanalyx-shell-v23';
+const CACHE = 'chessanalyx-shell-v27';
 const SHELL = [
-  './', './index.html', './style.css', './premium.css', './responsive.css', './plans.js', './path.mjs', './bots-ui.mjs', './board-theme.mjs', './video-exporter.mjs', './watch.mjs', './vendor/chess.js', './mobile.css', './polish.css', './scene3d.js', './script.js', './play.mjs', './learn.mjs', './bot-profiles.mjs', './progress-utils.mjs', './puzzle-progress.mjs', './sounds.js', './data/puzzles-seed.js', './vendor/stockfish/stockfish-19-lite-single.js', './vendor/stockfish/stockfish-19-lite-single.wasm', './manifest.webmanifest',
+  './', './index.html', './style.css', './premium.css', './responsive.css', './plans.js', './path.mjs', './bots-ui.mjs', './board-theme.mjs', './video-exporter.mjs', './watch.mjs', './vendor/chess.js', './mobile.css', './polish.css', './scene3d.js', './script.js', './play.mjs', './learn.mjs', './bot-profiles.mjs', './progress-utils.mjs', './puzzle-progress.mjs', './sounds.js', './ux.js', './city.html', './vendor/three/three.module.min.js', './cinema.mjs', './extension.html', './data/puzzles-seed.js', './vendor/stockfish/stockfish-19-lite-single.js', './vendor/stockfish/stockfish-19-lite-single.wasm', './manifest.webmanifest',
   './images/chessanalyx-mark.svg', './images/chessanalyx-mark-192.png', './images/chessanalyx-mark-512.png',
   './images/pieces/wn.svg', './images/pieces/staunton/wk.svg', './images/pieces/staunton/wq.svg', './images/pieces/staunton/wr.svg', './images/pieces/staunton/wb.svg', './images/pieces/staunton/wn.svg', './images/pieces/staunton/wp.svg', './images/pieces/staunton/bk.svg', './images/pieces/staunton/bq.svg', './images/pieces/staunton/br.svg', './images/pieces/staunton/bb.svg', './images/pieces/staunton/bn.svg', './images/pieces/staunton/bp.svg', './offline.html'
 ];

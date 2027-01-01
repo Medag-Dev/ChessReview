@@ -88,6 +88,22 @@ function scheduleNoiseBurst(ctx, dest, { duration = 0.045, delay = 0, filterFreq
  * Joue un son d'échecs original sur n'importe quel AudioContext (live ou enregistrement vidéo).
  */
 export function renderChessSound(ctx, dest, kind = 'move', vol = 0.4, at = null) {
+
+  // Bruit de bois court, inspiré des sites d'échecs (synthèse originale)
+  if (['move','capture','castle','check'].includes(kind)) {
+    const t0 = at ?? ctx.currentTime;
+    const knock = (d, freq, gain) => {
+      const len = Math.floor(ctx.sampleRate * 0.07), buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.009));
+      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.6; g.gain.value = gain * vol * 3;
+      src.connect(f); f.connect(g); g.connect(dest); src.start(t0 + d);
+    };
+    if (kind === 'capture') { knock(0, 1900, 1.3); knock(0.015, 750, 1); }
+    else if (kind === 'castle') { knock(0, 900, 1); knock(0.11, 1000, 1); }
+    else { knock(0, 1000, 1); if (kind === 'check') knock(0.03, 2600, 1); }
+    return;
+  }
   const v = Math.max(0.001, Math.min(1, vol));
   switch (kind) {
     case 'capture':
